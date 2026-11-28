@@ -1,5 +1,5 @@
 ; Engine configuration file.
-; Data authority: 仿真模型_96点典型日数据.csv（2026-11-28 口径：两种运行方式、两段电价）。
+; Data authority: 三份新版核心文件 PDF（2026-11-29：科学探究日志 / 研究报告 / 申报书；两种运行方式、两段电价，碳因子 0.5827）。
 ; It's best edited using the editor UI and not directly,
 ; since the parameters that go here are not all obvious.
 ;

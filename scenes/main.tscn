@@ -333,7 +333,7 @@ unique_name_in_owner = true
 autowrap_mode = 2
 theme_override_colors/font_color = Color(0.278, 0.333, 0.412, 1)
 theme_override_font_sizes/font_size = 16
-text = "本研究相对现状：日减外购 88.0 kWh、日省电费 49.1 元、日减碳 51.4 kg、削峰 55.3 kW。"
+text = "本研究相对现状：日减外购 87.8 kWh、日省电费 48.99 元、日减碳 51.14 kg、削峰 54.5 kW。"
 
 [node name="ABCClose" type="Button" parent="UI/ABCPanel/VBox"]
 unique_name_in_owner = true

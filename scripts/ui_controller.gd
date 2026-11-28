@@ -307,8 +307,8 @@ func _build_abc() -> void:
 		var name_col := Color("#047857") if key == "study" else Color("#1e293b")
 		abc_grid.add_child(_mk_label(String(st["name"]), key == "study", name_col, fs))
 		abc_grid.add_child(_mk_label("%.1f" % float(st["grid_kwh_day"]), key == "study", Color("#1e293b"), fs))
-		abc_grid.add_child(_mk_label("%.1f" % float(st["cost_yuan_day"]), key == "study", Color("#1e293b"), fs))
-		abc_grid.add_child(_mk_label("%.1f" % float(st["co2_kg_day"]), key == "study", Color("#1e293b"), fs))
+		abc_grid.add_child(_mk_label("%.2f" % float(st["cost_yuan_day"]), key == "study", Color("#1e293b"), fs))
+		abc_grid.add_child(_mk_label("%.2f" % float(st["co2_kg_day"]), key == "study", Color("#1e293b"), fs))
 		abc_grid.add_child(_mk_label("%.1f" % float(st["peak_kw"]), key == "study", Color("#1e293b"), fs))
 		abc_grid.add_child(_mk_label("%.1f%%" % float(st["self_use_pct"]), key == "study", Color("#1e293b"), fs))
 		# 保供是否达标按保留线 4h 判定（现状 7.91h、本研究 4.40h 均达标）；
@@ -317,9 +317,9 @@ func _build_abc() -> void:
 		var bk := "%.2fh 达标" % float(st["backup_h"]) if ok else "%.2fh 不达标" % float(st["backup_h"])
 		abc_grid.add_child(_mk_label(bk, key == "study", Color("#047857") if ok else Color("#dc2626"), fs))
 	var d: Dictionary = strategies["delta_vs_base"]
-	abc_note.text = "本研究相对现状：日减外购 %.1f kWh、日省电费 %.1f 元、日减碳 %.1f kg、削峰 %.1f kW；扣循环损耗 %d 元/日后净收益约 %.1f 元/日。按 250 教学日：年省电约 %s kWh、年减碳约 %d 吨。保供 %.2f h 达标。" % [
+	abc_note.text = "本研究相对现状：日减外购 %.1f kWh、日省电费 %.2f 元、日减碳 %.2f kg、削峰 %.1f kW；扣循环损耗 %.1f 元/日后净收益约 %.1f 元/日。按 250 教学日：年省电约 %s kWh、年减碳约 %d 吨。保供 %.2f h 达标。" % [
 		-float(d["grid_kwh_day"]), -float(d["cost_yuan_day"]), -float(d["co2_kg_day"]), -float(d["peak_kw"]),
-		int(d["cycle_loss_yuan_day"]), float(d["net_yuan_day"]),
+		float(d["cycle_loss_yuan_day"]), float(d["net_yuan_day"]),
 		_str_thousands(int(annual["save_kwh"])), int(annual["save_co2_t"]),
 		float(strategies["strategies"]["study"]["backup_h"])
 	]
