@@ -11,13 +11,13 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag (e.g. v2026.11.29)"
+        description: "Release tag (e.g. v2026.11.29-1)"
         required: true
-        default: "v2026.11.29"
+        default: "v2026.11.29-1"
       run_id:
         description: "windows-export run id to take the exe from"
         required: true
-        default: "46162123276"
+        default: "46205178299"
       artifact:
         description: "Artifact name in that run"
         required: true
@@ -69,22 +69,22 @@ jobs:
           单文件 exe，下载后双击即玩，无需安装 Godot、无需额外 DLL。
 
           ### 版本
-          - 仓库 HEAD：20da56c1（改版规格 v2026.11.28）
+          - 仓库 HEAD：be57478d（按三份新版核心 PDF 2026-11-29 修正 10 处数字）
           - Godot 4.4 stable，Windows Desktop 导出，.pck 已嵌进 exe
           - 图标为 Godot 默认图标
 
           ### 文件
-          - `campus-vpp-demo.exe`：__EXE_SIZE__ 字节（约 __EXE_MB__ MB），内嵌 .pck 761,961,200 B
+          - `campus-vpp-demo.exe`：__EXE_SIZE__ 字节（约 __EXE_MB__ MB），内嵌 .pck
           - SHA-256：__EXE_SHA__
 
           ### 验证
-          - GitHub Actions windows-export run 46162123276 构建成功，导出前无头逻辑验证 PASS=270 FAIL=0（godot-verify run 46160407039）
-          - Web 截图 21 张已验收：两种运行方式对照表（现状 7.91h / 本研究 4.40h 均达标绿字，净收益约 18.1 元/日）、储能保留线 55.61% · 119.57 kWh、放电窗口 08:00–08:30 柜面流光点可见、配电房运行模式日常调度 · 峰段
+          - GitHub Actions windows-export run 46205178299 构建成功，导出前无头逻辑验证 PASS=270 FAIL=0（godot-verify run 46203344077）
+          - Web 截图 20 张已验收：两种运行方式对照表（现状 7.91h / 本研究 4.40h 均达标绿字，净收益约 18.3 元/日）、储能保留线 55.61% · 119.57 kWh、放电窗口 08:00–08:30 柜面流光点可见、配电房运行模式日常调度 · 峰段
 
-          ### 本版新内容（相对 v2026.11.27）
-          - 三方案改为「现状 / 本研究」两种运行方式；电价改两段（峰 8—21、谷 21—8，无平段）；数字按 96 点数据重算
-          - 现状 2866.1/1328.6/1670.2/335.0kW/78.7%/7.91h；本研究 2778.1/1279.5/1618.8/279.7kW/81.8%/4.40h；保留线 119.57kWh（55.61%），日常可调度 95.43kWh
-          - 储能放电窗口前移至 08:00–08:30（峰段 08:00 即开始），近拍截图与断言同步改到 08:00
+          ### 本版新内容（相对 v2026.11.29）
+          - 按三份新版核心 PDF（2026-11-29：科学探究日志 / 研究报告 / 申报书）修正 10 处数字，其余不变
+          - 现状 2866.1/1328.55/1670.06/335.0kW/78.7%/7.91h；本研究 2778.3/1279.56/1618.92/280.5kW/81.8%/4.40h；日减外购 87.8、日省 48.99 元、日减碳 51.14、削峰 54.5；扣损耗 30.7 元/日后净 18.3 元/日
+          - 两种运行方式、两段电价（峰 8—21、谷 21—8，无平段）、保留线 119.57kWh（55.61%）、放电窗口 08:00–08:30 均未动
 
           ### 待验证
           - 请在真机 Windows 上双击启动一次，确认能进总览、6 场景与天气切换正常
