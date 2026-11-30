@@ -14,7 +14,12 @@ extends SceneTree
 ##      ABC 面板遮挡（充电区 + 总览 ABC 打开态：屏内可见标签无一与 ABC 面板相交）、
 ##      冻结帧屏外标签审计（x 钳制不折回的基线：v6h 屏内 6 / 屏外 3，锚点在画面外）、
 ##      面板进场动效（场景面板 + ABC 面板 scale 0.95 中段：_final_rect = 终态 rect、
-##      标签可见集合与终态一致，储能 ABC 打开态 SOC 不闪现）。
+##      标签可见集合与终态一致，储能 ABC 打开态 SOC 不闪现）、
+##      v6h 换模型修复轮：储能/充电区/变压器近景机位不在宿舍楼体内、视线不穿楼体；
+##      7 组云基位置抬高北移、晴天 3 号云总览投影在屏上部；
+##      data/tree_moves.json 8 棵移树新位置几何复核（不压路/楼/池塘/广场/跑道、
+##      距 8 条场景视线 ≥5m）；充电区 ABC 打开态操场标签改藏（新机位下被
+##      明德西端真实遮挡）。
 ## 每项打印 PASS/FAIL，最后汇总。退出码 0=全过，1=有 FAIL。
 
 var _main: Node = null
@@ -647,6 +652,12 @@ func _process(_delta: float) -> bool:
 			# 遮挡而隐藏，创造力中心/配电房/配电变压器/储能 SOC 在 ABC 矩形里藏掉，
 			# 充电区 · V2G 字盒 567–713 跨进 ABC 左缘 588 也藏掉。场景面板（已下移）
 			# 也仍无相交。
+			# v6h 换模型修复轮（充电区机位 dist 30→15、相机 (59.4,7.6,101.1)→
+			# (51.6,5.3,88.4)，出南侧林带）：操场 · 田径场改藏——新机位下相机到
+			# 操场锚点 (-109,5,-18) 的射线在明德西端面 x=-58 处过 z≈15.6（明德
+			# z -1..16、高 14），正穿楼体、被遮挡（occ=true）；旧机位同射线过
+			# z≈18.1 才绕过楼角。是机位拉近后的真实遮挡，不是 ABC/面板误藏，
+			# 屏内可见改 2 条（南门/明德）。
 			var _labels_ab = _main.get_node("Labels")
 			_labels_ab.call("_update")
 			var _abc_ch: Array = _labels_abc_detail(_labels_ab)
@@ -659,7 +670,7 @@ func _process(_delta: float) -> bool:
 			_chk("04-charge ABC 打开：配电房标签藏掉（在 ABC 矩形里）", not _label_visible(_labels_ab, "配电房"), "visible=" + str(_label_visible(_labels_ab, "配电房")))
 			_chk("04-charge ABC 打开：配电变压器标签藏掉（在 ABC 矩形里）", not _label_visible(_labels_ab, "配电变压器"), "visible=" + str(_label_visible(_labels_ab, "配电变压器")))
 			_chk("04-charge ABC 打开：储能 SOC 标签藏掉（在 ABC 矩形里）", not _soc_visible(_labels_ab), "visible=" + str(_soc_visible(_labels_ab)))
-			_chk("04-charge ABC 打开：操场 · 田径场仍屏内可见（在 ABC 外，未被误藏）", _label_onscreen_visible(_labels_ab, "操场 · 田径场"), "visible=" + str(_label_visible(_labels_ab, "操场 · 田径场")))
+			_chk("04-charge ABC 打开：操场 · 田径场藏掉（新机位下被明德西端遮挡，occ=true，见上注）", not _label_visible(_labels_ab, "操场 · 田径场"), "visible=" + str(_label_visible(_labels_ab, "操场 · 田径场")))
 			_chk("04-charge ABC 打开：充电区 · V2G 标签藏掉（在 ABC 矩形里，ABC 加宽后左缘 588）", not _label_visible(_labels_ab, "充电区 · V2G"), "visible=" + str(_label_visible(_labels_ab, "充电区 · V2G")))
 			var _band_ab: Array = _labels_band_detail(_labels_ab)
 			_chk("04-charge ABC 打开：屏内标签渲染中心都不进顶栏/场景栏（90≤y≤642）", bool(_band_ab[0]), String(_band_ab[1]))
@@ -876,7 +887,10 @@ func _process(_delta: float) -> bool:
 			var _rig12 = _main.rig
 			_chk("T2 近景机位：dist 14m（不是总览 380m）", absf(_rig12.dist - 14.0) < 0.01, str(_rig12.dist))
 			_chk("T2 近景机位：目标箱体中心 (140, 2.0, 38)", _rig12.target.is_equal_approx(Vector3(140.0, 2.0, 38.0)), str(_rig12.target))
-			_chk("T2 近景机位：东南侧高处 az≈0.73 / el≈0.29", absf(_rig12.az - 0.73) < 0.01 and absf(_rig12.el - 0.29) < 0.01, "az=" + str(_rig12.az) + " el=" + str(_rig12.el))
+			# v6h 换模型修复轮：旧机位 az 0.73/el 0.29（东南侧）算出的相机
+			# (148.9, 6.0, 48.0) 落在新宿舍楼体内（x 110.5–153.5、z 47.5–62.5、
+			# 高 14），17 图全黑；改从正北看，az PI、el 0.35，相机 (140, 6.8, 25.3)。
+			_chk("T2 近景机位：正北侧 az≈PI / el≈0.35", absf(_rig12.az - PI) < 0.01 and absf(_rig12.el - 0.35) < 0.01, "az=" + str(_rig12.az) + " el=" + str(_rig12.el))
 			var _cam12: Camera3D = _main.rig as Camera3D
 			# 程序化变压器组在场、位置 (140,0,38)：GLB/回退两分支共用（变压器
 			# 始终程序化，与 overview GLB 是否加载无关）。
@@ -969,6 +983,149 @@ func _process(_delta: float) -> bool:
 			_chk("充电区（带 close）：近景标志清掉", not _main._transformer_closeup, str(_main._transformer_closeup))
 			_chk("充电区（带 close）：V2G 弧线仍显示", _main.chg_detail.visible, str(_main.chg_detail.visible))
 			_main._close_cam = false
+			# ---- v6h 换模型修复轮：机位/视线/云/移树（本轮新增断言）----
+			# 口径：机位按 CameraRig 同式由 (az,el,dist,target) 算；楼体盒用
+			# v6h .blend 实测（宿舍顶取 14m，不是 campus.json 的 12m；配电房
+			# 高 8.15m 含屋顶板）。树距用视线段到树干竖线（0–12m）的最近距离。
+			var _bld12: Array[AABB] = [
+				AABB(Vector3(110.5, 0, 47.5), Vector3(43, 14, 15)), # 宿舍
+				AABB(Vector3(96.5, 0, -75), Vector3(55, 14, 50)), # 报告厅
+				AABB(Vector3(94, 0, -132.5), Vector3(60, 11, 55)), # 餐厅
+				AABB(Vector3(117, 0, 33), Vector3(16, 8.15, 10)), # 配电房
+				AABB(Vector3(18, 0, -128), Vector3(28, 32, 28)), # 塔
+				AABB(Vector3(-156, 0, -128), Vector3(100, 11, 16)), # 艺体馆
+			]
+			var _sto_box12 := AABB(Vector3(103.7, 0, 36), Vector3(8.6, 5.1, 4))
+			var _tf_box12 := AABB(Vector3(136.75, 0, 35.75), Vector3(6.5, 5.43, 4.5))
+			var _cam_pos12 := func(cam: Dictionary) -> Vector3:
+				var _ct: Array = cam["target"]
+				return Vector3(
+					float(_ct[0]) + float(cam["dist"]) * cos(float(cam["el"])) * sin(float(cam["az"])),
+					float(_ct[1]) + float(cam["dist"]) * sin(float(cam["el"])),
+					float(_ct[2]) + float(cam["dist"]) * cos(float(cam["el"])) * cos(float(cam["az"])))
+			var _in_bld12 := func(p: Vector3) -> String:
+				for _bb in _bld12:
+					if (_bb as AABB).has_point(p):
+						return "in-building"
+				return ""
+			var _sight_clear12 := func(a: Vector3, b: Vector3) -> String:
+				for _bb in _bld12:
+					if (_bb as AABB).intersects_segment(a, b):
+						return "hits-building"
+				return ""
+			var _sc12: Dictionary = _main.scenes_data["scenes"]
+			var _sto_cam12: Dictionary = _sc12["storage"]["cam"]
+			var _chg_cam12: Dictionary = _sc12["charge"]["cam"]
+			var _sto_pos12: Vector3 = _cam_pos12.call(_sto_cam12)
+			var _chg_pos12: Vector3 = _cam_pos12.call(_chg_cam12)
+			var _sto_tgt12 := Vector3(108, 2.6, 38)
+			var _chg_tgt12 := Vector3(44, 1.6, 76)
+			# 变压器近景机位（main.gd _enter_instant close 分支同款：az PI/el 0.35/dist 14）。
+			var _tf_pos12 := Vector3(140.0, 2.0 + 14.0 * sin(0.35), 38.0 - 14.0 * cos(0.35))
+			var _tf_tgt12 := Vector3(140.0, 2.0, 38.0)
+			_chk("修复轮：储能机位 (105.8,8.8,52.6) 不在任何楼体内", _in_bld12.call(_sto_pos12) == "", str(_sto_pos12))
+			_chk("修复轮：储能视线不穿楼体（只到柜体本身）", _sight_clear12.call(_sto_pos12, _sto_tgt12) == "", str(_sto_pos12))
+			_chk("修复轮：充电区机位 (51.6,5.3,88.4) 不在任何楼体内", _in_bld12.call(_chg_pos12) == "", str(_chg_pos12))
+			_chk("修复轮：充电区视线不穿楼体", _sight_clear12.call(_chg_pos12, _chg_tgt12) == "", str(_chg_pos12))
+			_chk("修复轮：变压器近景机位 (140,6.8,25.3) 不在宿舍楼体内", _in_bld12.call(_tf_pos12) == "", str(_tf_pos12))
+			_chk("修复轮：变压器近景视线不穿楼体（只到箱体本身）", _sight_clear12.call(_tf_pos12, _tf_tgt12) == "", str(_tf_pos12))
+			# 云：基位置一律抬高北移（y≥130、z≤-35），总览投影进天幕带。
+			var _wsys12 = _main.get_node("Weather")
+			var _clouds_ok := true
+			var _clouds_detail := ""
+			for _ci in _wsys12.clouds.size():
+				var _cp: Vector3 = (_wsys12.clouds[_ci] as MeshInstance3D).position
+				if _cp.y < 130.0 or _cp.z > -35.0:
+					_clouds_ok = false
+					_clouds_detail += str(_ci) + "=" + str(_cp) + " "
+			_chk("修复轮：7 组云基位置 y≥130 且 z≤-35（不盖校园中部）", _clouds_ok, _clouds_detail)
+			# 晴天首显的 3 号云在总览屏内须落在上部天幕带（屏 y<300，1280×720）。
+			# 注意：_enter_instant 只改 az/el/dist/target，相机 position 由
+			# CameraRig._process 下一帧才重算，同帧 unproject 读到的仍是旧
+			# 机位（如充电区），故这里按总览机位纯算投影（与 T2 实测口径一致，
+			# 南沿跨度实测 268.7px、手算约 274px，误差 <10px）。
+			var _ov_cam12: Dictionary = _main.scenes_data["overview"]["cam"]
+			var _ov_pos12: Vector3 = _cam_pos12.call(_ov_cam12)
+			var _ov_tgt12 := Vector3(-10, 2, -27)
+			var _ov_fwd12 := (_ov_tgt12 - _ov_pos12).normalized()
+			var _ov_right12 := _ov_fwd12.cross(Vector3.UP).normalized()
+			var _ov_up12 := _ov_right12.cross(_ov_fwd12)
+			var _c3: Vector3 = (_wsys12.clouds[3] as MeshInstance3D).position
+			var _c3v12: Vector3 = _c3 - _ov_pos12
+			var _c3d12: float = _c3v12.dot(_ov_fwd12)
+			var _c3x12: float = 640.0 + (_c3v12.dot(_ov_right12) / _c3d12) * 691.0
+			var _c3y12: float = 360.0 - (_c3v12.dot(_ov_up12) / _c3d12) * 691.0
+			_chk("修复轮：晴天 3 号云总览投影在屏上部（y<300，不盖中部）", _c3d12 > 0.0 and _c3y12 >= 0.0 and _c3y12 < 300.0, "cloud3=" + str(_c3) + " screen=(" + str(_c3x12) + "," + str(_c3y12) + ")")
+			# 移树清单几何复核（data/tree_moves.json，纯数据几何，与 GLB 是否
+			# 已重导出无关）：新位置不压路/不进楼/不进池塘/广场/跑道，且距全部
+			# 8 条场景视线中心线 ≥5m（实测最小 7.6m）。
+			var _tm_text := FileAccess.get_file_as_string("res://data/tree_moves.json")
+			var _tm_json := JSON.new()
+			var _tm_err := _tm_json.parse(_tm_text)
+			_chk("修复轮：tree_moves.json 可解析", _tm_err == OK, str(_tm_err))
+			if _tm_err == OK:
+				var _tm_moves: Array = (_tm_json.data as Dictionary)["moves"]
+				_chk("修复轮：移树清单 8 棵", _tm_moves.size() == 8, str(_tm_moves.size()))
+				var _sight12: Array = []
+				_sight12.append([_sto_pos12, _sto_tgt12])
+				_sight12.append([_chg_pos12, _chg_tgt12])
+				_sight12.append([_tf_pos12, _tf_tgt12])
+				_sight12.append([_cam_pos12.call(_main.scenes_data["overview"]["cam"]), Vector3(-10, 2, -27)])
+				_sight12.append([_cam_pos12.call(_sc12["pv"]["cam"]), Vector3(-14, 15.5, -85.5)])
+				_sight12.append([_cam_pos12.call(_sc12["classroom"]["front"]), Vector3(-14, 8, -85.5)])
+				_sight12.append([_cam_pos12.call(_sc12["dist"]["front"]), Vector3(125, 4, 38)])
+				_sight12.append([_cam_pos12.call({"az": 0.0, "el": 0.18, "dist": 5.0, "target": [107.2, 1.4, 38.6]}), Vector3(107.2, 1.4, 38.6)])
+				var _seg_axis12 := func(p1: Vector3, p2: Vector3, tx: float, tz: float) -> float:
+					var _q1 := Vector3(tx, 0, tz)
+					var _q2 := Vector3(tx, 12, tz)
+					var _d1 := p2 - p1
+					var _d2 := _q2 - _q1
+					var _r := p1 - _q1
+					var _a := _d1.dot(_d1)
+					var _e := _d2.dot(_d2)
+					var _f := _d2.dot(_r)
+					var _c := _d1.dot(_r)
+					var _b := _d1.dot(_d2)
+					var _den := _a * _e - _b * _b
+					var _s := 0.0
+					if _den > 0.000001:
+						_s = clampf((_b * _f - _c * _e) / _den, 0.0, 1.0)
+					var _t := 0.0
+					if _e > 0.000001:
+						_t = (_b * _s + _f) / _e
+						if _t < 0.0:
+							_t = 0.0
+							_s = clampf(-_c / _a, 0.0, 1.0) if _a > 0.000001 else 0.0
+						elif _t > 1.0:
+							_t = 1.0
+							_s = clampf((_b - _c) / _a, 0.0, 1.0) if _a > 0.000001 else 0.0
+					return (p1 + _d1 * _s).distance_to(_q1 + _d2 * _t)
+				var _tm_ok := true
+				var _tm_detail := ""
+				for _mv in _tm_moves:
+					var _mg: Array = (_mv as Dictionary)["new_godot"]
+					var _mx := float(_mg[0])
+					var _mz := float(_mg[1])
+					var _bad := ""
+					if (_mx >= 160.0 and _mx <= 170.0) or (_mx >= -170.0 and _mx <= -160.0) or (_mz >= 77.0 and _mz <= 87.0) or (_mz >= -145.0 and _mz <= -135.0):
+						_bad += "on-road "
+					if _in_bld12.call(Vector3(_mx, 1.0, _mz)) != "":
+						_bad += "in-building "
+					if _mx >= 50.0 and _mx <= 104.0 and _mz >= 45.0 and _mz <= 71.0:
+						_bad += "in-pond "
+					if _mx >= -44.0 and _mx <= 44.0 and _mz >= 37.0 and _mz <= 73.0:
+						_bad += "in-plaza "
+					if pow((_mx + 109.0) / 88.0, 2.0) + pow((_mz + 18.0) / 46.0, 2.0) <= 1.0:
+						_bad += "on-track "
+					var _min_d := 999.0
+					for _sg in _sight12:
+						_min_d = minf(_min_d, float(_seg_axis12.call(_sg[0], _sg[1], _mx, _mz)))
+					if _min_d < 5.0:
+						_bad += "sightline=" + str(_min_d) + " "
+					if _bad != "":
+						_tm_ok = false
+						_tm_detail += str((_mv as Dictionary)["name"]) + ":" + _bad
+				_chk("修复轮：移树新位置不压路/楼/池塘/广场/跑道、距视线 ≥5m", _tm_ok, _tm_detail)
 			print("VERIFY-SUMMARY: PASS=", _passes, " FAIL=", _fails)
 			quit(1 if _fails > 0 else 0)
 		return false

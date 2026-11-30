@@ -1,1 +1,269 @@
-{"meta":{"note":"只留 6 个入口：overview / pv / storage / classroom / charge / dist。教学楼、餐厅、图书馆、实验室、宿舍区、艺体馆、校门 7 个入口已删，建筑外形保留。飞入 1 秒：单段 1000ms，内景两段各 500ms，退出同理；用户拖动即取消。","source":"原 Three.js Demo SCENES / inplace 机位（az/el/dist/target，弧度/米），原地放大"},"order":["overview","pv","storage","classroom","charge","dist"],"overview":{"cam":{"az":0.16,"dist":380,"el":0.44,"target":[-10,2,-27]},"key":"overview","name":"校园总览"},"scenes":{"charge":{"cam":{"az":0.55,"dist":30,"el":0.2,"target":[44,1.6,76]},"key":"charge","limits":{"dist":[12,58],"el":[0.08,1.1],"target_box":[[24,0.8,56],[64,10,96]]},"name":"充电区 V2G","title":"充电区（V2G）"},"classroom":{"cam":{"az":1.352,"dist":4.96,"el":0.382,"target":[-17,0.9,-85.7]},"front":{"az":0.12,"dist":38,"el":0.26,"target":[-14,8,-85.5]},"hosts":["haoxue","pvArrayA"],"interior":"classroom_interior","key":"classroom","limits":{"camera_box":[[-18.2,0.7,-88.5],[-9.8,3.2,-82.1]],"dist":[3.5,8],"el":[0.05,0.9],"target_box":[[-18,0.7,-88.5],[-10,2.8,-83]]},"name":"教室舒适度","title":"教室舒适度（模型一 · 好学）"},"dist":{"cam":{"az":0.0,"dist":3.45,"el":0.294,"target":[125,1.6,33.7]},"front":{"az":0.2,"dist":26,"el":0.26,"target":[125,4,38]},"hosts":["bldDist"],"interior":"dist_interior","key":"dist","limits":{"camera_box":[[120.5,0.6,34.2],[129.5,4.0,42.0]],"dist":[3,8.5],"el":[0.05,0.9],"target_box":[[120,0.6,33.4],[130,3.0,38.5]]},"name":"配电房","title":"配电房 · 调度中心"},"pv":{"cam":{"az":0.62,"dist":30,"el":0.48,"target":[-14,15.5,-85.5]},"key":"pv","limits":{"dist":[10,48],"el":[0.1,1.15],"target_box":[[-40,12,-100],[12,27,-70]]},"name":"光伏屋顶","title":"光伏屋顶（好学屋顶）"},"storage":{"cam":{"az":0.72,"dist":17,"el":0.4,"target":[108,2.6,38]},"key":"storage","limits":{"dist":[8,36],"el":[0.08,1.15],"target_box":[[92,0.8,22],[124,9,54]]},"name":"储能站","shell_translucent_on_enter":true,"title":"储能站（储能柜）"}}}
+{
+	"meta": {
+		"note": "只留 6 个入口：overview / pv / storage / classroom / charge / dist。教学楼、餐厅、图书馆、实验室、宿舍区、艺体馆、校门 7 个入口已删，建筑外形保留。飞入 1 秒：单段 1000ms，内景两段各 500ms，退出同理；用户拖动即取消。",
+		"source": "原 Three.js Demo SCENES / inplace 机位（az/el/dist/target，弧度/米），原地放大"
+	},
+	"order": [
+		"overview",
+		"pv",
+		"storage",
+		"classroom",
+		"charge",
+		"dist"
+	],
+	"overview": {
+		"cam": {
+			"az": 0.16,
+			"dist": 380,
+			"el": 0.44,
+			"target": [
+				-10,
+				2,
+				-27
+			]
+		},
+		"key": "overview",
+		"name": "校园总览"
+	},
+	"scenes": {
+		"charge": {
+			"cam": {
+				"az": 0.55,
+				"dist": 15,
+				"el": 0.25,
+				"target": [
+					44,
+					1.6,
+					76
+				]
+			},
+			"key": "charge",
+			"limits": {
+				"dist": [
+					12,
+					58
+				],
+				"el": [
+					0.08,
+					1.1
+				],
+				"target_box": [
+					[
+						24,
+						0.8,
+						56
+					],
+					[
+						64,
+						10,
+						96
+					]
+				]
+			},
+			"name": "充电区 V2G",
+			"title": "充电区（V2G）"
+		},
+		"classroom": {
+			"cam": {
+				"az": 1.352,
+				"dist": 4.96,
+				"el": 0.382,
+				"target": [
+					-17,
+					0.9,
+					-85.7
+				]
+			},
+			"front": {
+				"az": 0.12,
+				"dist": 38,
+				"el": 0.26,
+				"target": [
+					-14,
+					8,
+					-85.5
+				]
+			},
+			"hosts": [
+				"haoxue",
+				"pvArrayA"
+			],
+			"interior": "classroom_interior",
+			"key": "classroom",
+			"limits": {
+				"camera_box": [
+					[
+						-18.2,
+						0.7,
+						-88.5
+					],
+					[
+						-9.8,
+						3.2,
+						-82.1
+					]
+				],
+				"dist": [
+					3.5,
+					8
+				],
+				"el": [
+					0.05,
+					0.9
+				],
+				"target_box": [
+					[
+						-18,
+						0.7,
+						-88.5
+					],
+					[
+						-10,
+						2.8,
+						-83
+					]
+				]
+			},
+			"name": "教室舒适度",
+			"title": "教室舒适度（模型一 · 好学）"
+		},
+		"dist": {
+			"cam": {
+				"az": 0.0,
+				"dist": 3.45,
+				"el": 0.294,
+				"target": [
+					125,
+					1.6,
+					33.7
+				]
+			},
+			"front": {
+				"az": 0.2,
+				"dist": 26,
+				"el": 0.26,
+				"target": [
+					125,
+					4,
+					38
+				]
+			},
+			"hosts": [
+				"bldDist"
+			],
+			"interior": "dist_interior",
+			"key": "dist",
+			"limits": {
+				"camera_box": [
+					[
+						120.5,
+						0.6,
+						34.2
+					],
+					[
+						129.5,
+						4.0,
+						42.0
+					]
+				],
+				"dist": [
+					3,
+					8.5
+				],
+				"el": [
+					0.05,
+					0.9
+				],
+				"target_box": [
+					[
+						120,
+						0.6,
+						33.4
+					],
+					[
+						130,
+						3.0,
+						38.5
+					]
+				]
+			},
+			"name": "配电房",
+			"title": "配电房 · 调度中心"
+		},
+		"pv": {
+			"cam": {
+				"az": 0.62,
+				"dist": 30,
+				"el": 0.48,
+				"target": [
+					-14,
+					15.5,
+					-85.5
+				]
+			},
+			"key": "pv",
+			"limits": {
+				"dist": [
+					10,
+					48
+				],
+				"el": [
+					0.1,
+					1.15
+				],
+				"target_box": [
+					[
+						-40,
+						12,
+						-100
+					],
+					[
+						12,
+						27,
+						-70
+					]
+				]
+			},
+			"name": "光伏屋顶",
+			"title": "光伏屋顶（好学屋顶）"
+		},
+		"storage": {
+			"cam": {
+				"az": -0.15,
+				"dist": 16,
+				"el": 0.4,
+				"target": [
+					108,
+					2.6,
+					38
+				]
+			},
+			"key": "storage",
+			"limits": {
+				"dist": [
+					8,
+					36
+				],
+				"el": [
+					0.08,
+					1.15
+				],
+				"target_box": [
+					[
+						92,
+						0.8,
+						22
+					],
+					[
+						124,
+						9,
+						54
+					]
+				]
+			},
+			"name": "储能站",
+			"shell_translucent_on_enter": true,
+			"title": "储能站（储能柜）"
+		}
+	}
+}

@@ -86,9 +86,16 @@ func _build_clouds() -> void:
 		push_warning("R2-T12: cloud textures missing, falling back to sphere clouds")
 		_build_clouds_legacy()
 		return
+	# v6h 总览机位（dist 380）下云不盖校园中部：云基位置一律放在校园以北
+	# 的天空（z ≤ -35）、抬高到 y 135–155。总览投影验算（FOV 55°）：
+	# 7 组云投影 NDC |y| 0.72–0.86（校园主体只到约 0.32），晴天首显的
+	# 3 号云（旧位 (-10,95,60)，正对校园中部、NDC y 约 0.35）现为
+	# (-5,135,-35)、NDC y 约 0.72；云只沿 x 漂移（y/z 不变），漂移与
+	# 越界折回都不改变投影高度，改位后漂移全程仍在天幕带。云影 blob
+	# 由 _build_shadows 按新云位重算，随云走。
 	var i := 0
 	while i < 7:
-		var pos := Vector3(-220.0 + i * 70.0, 95.0 + (i % 3) * 12.0, -120.0 + (i % 4) * 60.0)
+		var pos := Vector3(-260.0 + i * 85.0, 135.0 + (i % 3) * 10.0, -200.0 + (i % 4) * 55.0)
 		var w := 66.0 + i * 7.0 # 主云片宽 66–108m（旧球体直径约 45–100m 同量级）
 		var h := w * 0.72
 		var m := StandardMaterial3D.new()
@@ -141,7 +148,8 @@ func _build_clouds_legacy() -> void:
 		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		c.material_override = m
 		cloud_mats.append(m)
-		c.position = Vector3(-220.0 + i * 70.0, 95.0 + (i % 3) * 12.0, -120.0 + (i % 4) * 60.0)
+		# 回退云与主云同款基位置（v6h 总览机位下不盖校园中部，见 _build_clouds）。
+		c.position = Vector3(-260.0 + i * 85.0, 135.0 + (i % 3) * 10.0, -200.0 + (i % 4) * 55.0)
 		c.scale = Vector3(1.6, 1.0, 1.1)
 		add_child(c)
 		clouds.append(c)
