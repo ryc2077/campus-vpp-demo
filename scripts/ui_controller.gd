@@ -178,6 +178,10 @@ func _apply_narrow_layout(w: float) -> void:
 ## ABC 面板与场景面板同在右侧重叠（P2 旧问题）：两者同时可见时，
 ## 场景面板下移到 ABC 面板下方（顶 = ABC 底 + 12），底贴到场景栏上方；
 ## 只剩一个可见时恢复原位（顶 60、底 620 固定高）。
+## 双开态底缘 -84→-76（16 图回归）：本轮字号 18px + 图表让内容变高，
+## -84 时充电区“车辆 1”行正好被底缘从中间切开；多给 8px 后该行能完整
+## 露出，底仍比场景栏顶（约 652）高 8px，不遮栏。底缘最终由
+## scene_panel.snap_fold_to_row() 收到叶子行边界，不再正好切在行中间。
 func layout_panels() -> void:
 	if _scene_panel == null:
 		return
@@ -185,11 +189,13 @@ func layout_panels() -> void:
 	if both:
 		_scene_panel.offset_top = abc_panel.offset_bottom + 12.0
 		_scene_panel.anchor_bottom = 1.0
-		_scene_panel.offset_bottom = -84.0
+		_scene_panel.offset_bottom = -76.0
 	else:
 		_scene_panel.offset_top = 60.0
 		_scene_panel.anchor_bottom = 0.0
 		_scene_panel.offset_bottom = 620.0
+	if _scene_panel.has_method("snap_fold_to_row"):
+		_scene_panel.call("snap_fold_to_row")
 
 ## 运行方式对照面板：偶尔打开的对照面板，一次进入（180ms 强 ease-out，
 ## scale 0.95 + opacity，origin 右缘）；内容表格不 stagger。

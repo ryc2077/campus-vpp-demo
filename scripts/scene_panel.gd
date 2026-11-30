@@ -204,6 +204,71 @@ func set_minimized(m: bool) -> void:
 	min_btn.text = "展开详情" if m else "收起详情"
 	minimize_toggled.emit(m)
 
+var _snap_token := 0
+
+## 双开态折叠口对齐（16 图回归）：ABC 打开时场景面板只有顶到 ABC 底边之下、
+## 底贴场景栏上方的约 190px 高，内容（本轮字号 18px + 图表）远超可见高；
+## ScrollContainer 会把正好落在底缘的一行从中间切开（充电区“车辆 1”行
+## 只剩上半截）。布局稳定后量实际 rect，把面板底收到恰好容纳最后一个
+## 完整叶子行的位置（只收不放；内容已全部可见、或连标题行都放不下时不动）。
+## 由 ui_controller.layout_panels() 触发（ABC 开关 / 尺寸变化 / 进场景）。
+func snap_fold_to_row() -> void:
+	_snap_token += 1
+	_snap_fold_deferred(_snap_token)
+
+func _snap_fold_deferred(token: int) -> void:
+	await get_tree().create_timer(0.35).timeout
+	if token != _snap_token or not is_inside_tree():
+		return
+	_apply_fold_snap()
+
+## 同步核心（verify 直接调）：量实际 rect，把面板底收到恰好容纳最后一个
+## 完整叶子行的位置。返回收底后的 scroll 可见高（未收底返回 -1）。
+func _apply_fold_snap() -> float:
+	if anchor_bottom < 0.5 or not visible:
+		return -1.0 # 非双开态（单面板底固定 620），不动
+	var scroll := $SPScroll as ScrollContainer
+	var vbox := $SPScroll/VBox as VBoxContainer
+	if scroll == null or vbox == null:
+		return -1.0
+	scroll.scroll_vertical = 0
+	var vis_h := scroll.size.y
+	if vis_h <= 0.0:
+		return -1.0
+	# 叶子行（顶层子项；SPLive 展开成它的行/条/红字），按 VBox 内容坐标取底边。
+	# position/size 是布局后的实际值，不受入场 scale tween 影响。
+	var bottoms: Array[float] = []
+	for c in vbox.get_children():
+		var cc := c as Control
+		if cc == null or not cc.visible or cc.size.y <= 0.0:
+			continue
+		if cc == live_box:
+			for r in live_box.get_children():
+				var rr := r as Control
+				if rr != null and rr.visible and rr.size.y > 0.0:
+					bottoms.append(cc.position.y + rr.position.y + rr.size.y)
+		else:
+			bottoms.append(cc.position.y + cc.size.y)
+	if bottoms.is_empty():
+		return -1.0
+	var prefix := -1.0
+	for b in bottoms:
+		if b <= vis_h + 0.5:
+			prefix = b
+		else:
+			break
+	if prefix < 0.0:
+		return -1.0 # 连标题行都放不下，不动
+	if prefix >= bottoms[bottoms.size() - 1] - 0.5:
+		return -1.0 # 内容已全部可见，不动
+	var chrome := size.y - scroll.size.y
+	var new_h := prefix + chrome
+	if new_h < 80.0 or new_h >= size.y - 0.5:
+		return -1.0
+	anchor_bottom = 0.0
+	offset_bottom = offset_top + new_h
+	return prefix
+
 
 ## 窄屏（P2-1）：面板满宽（左右各留 12px），图表取消 360px 强制最小宽，
 ## 跟着面板宽走；最小宽 370px → 280px。

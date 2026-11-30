@@ -645,18 +645,20 @@ func _process(_delta: float) -> bool:
 			var _band_ab: Array = _labels_band_detail(_labels_ab)
 			_chk("04-charge ABC 打开：屏内标签渲染中心都不进顶栏/场景栏（90≤y≤642）", bool(_band_ab[0]), String(_band_ab[1]))
 			# ---- 16 双开溢出修补：场景面板内容包进 SPScroll（滚动方案）----
-			# 根因：双开时 layout_panels 只给场景面板 184px 锚高（顶 452、底 636），
+			# 根因：双开时 layout_panels 只给场景面板 192px 锚高（顶 452、底 644），
 			# 但充电面板内容最小高约 500px；Control 的 rect 会被内容最小高撑大，
 			# 面板背景与行一直画到视口底边之外，「车辆 3」行被截、导航「配电房」
-			# 被半遮。修后面板 rect 就是 452–636，超出的内容在 SPScroll 里滚，
+			# 被半遮。修后面板 rect 就是 452–644，超出的内容在 SPScroll 里滚，
 			# 不再撑大面板；单开排版一行未动（内容未超高时不出现滚动条）。
+			# 本轮底缘 -84→-76（底 636→644）：字号 18px 后“车辆 1”行底正好压在
+			# 旧底缘上被切一半，多 8px 才能完整露出；折叠口最终由 snap 收到行边界。
 			var _sp7: Control = _main.get_node("UI/ScenePanel")
 			var _r7: Rect2 = _sp7.get_global_rect()
 			# 进场缩放要折算：phase 7 在 ABC 打开后 4 帧量，此时场景面板 180ms
 			# scale 0.95→1.0 动效可能还在跑（CI 量到 scale 0.981：宽 353.2、高
-			# 180.5，右缘不动、顶边不动）；终态 360×184，量值按当前 scale 折算。
+			# 180.5，右缘不动、顶边不动）；终态 400×192，量值按当前 scale 折算。
 			var _s7: Vector2 = _sp7.scale
-			_chk("16 双开：场景面板 rect 顶 452 / 底 636（不被内容最小高撑大，进场缩放已折算）", absf(_r7.position.y - 452.0) < 1.5 and absf(_r7.size.y - 184.0 * _s7.y) < 1.5 and absf(_r7.size.x - 400.0 * _s7.x) < 1.5, str(_r7) + " scale=" + str(_s7))
+			_chk("16 双开：场景面板 rect 顶 452 / 底 644（不被内容最小高撑大，进场缩放已折算）", absf(_r7.position.y - 452.0) < 1.5 and absf(_r7.size.y - 192.0 * _s7.y) < 1.5 and absf(_r7.size.x - 400.0 * _s7.x) < 1.5, str(_r7) + " scale=" + str(_s7))
 			_chk("16 双开：场景面板底边在场景栏顶 652 之上（不盖底部导航）", _r7.end.y < 652.0, str(_r7))
 			var _sc7 = _sp7.get_node_or_null("SPScroll") as ScrollContainer
 			var _vb7 = _sp7.get_node_or_null("SPScroll/VBox") as VBoxContainer
@@ -679,6 +681,43 @@ func _process(_delta: float) -> bool:
 			_chk("16 双开：内容可滚动（最大可滚偏移 >0）", _max7 > 0.0, "max_value=" + str(_bar7.max_value if _bar7 != null else -1.0) + " page=" + str(_bar7.page if _bar7 != null else -1.0) + " offset=" + str(_max7))
 			var _need7: float = (_row7.get_global_rect().end.y - _r7.end.y) if _row7 != null else -1.0
 			_chk("16 双开：「车辆 3」行滚 need px 后完整在面板内（不再被截）", _row7 != null and _need7 >= 0.0 and _need7 <= _max7 and _row7.get_global_rect().position.y - _need7 >= _r7.position.y - 1.0, "row=" + str(_row7.get_global_rect() if _row7 != null else Rect2()) + " need=" + str(_need7) + " max_off=" + str(_max7) + " panel=" + str(_r7))
+			# ---- 折叠口对齐（本轮修补）：snap 后底缘必须落在叶子行边界上，
+			# 任何叶子行不得被底缘从中间切开（充电区“车辆 1”行只剩上半截即回归）。
+			# 同步调一次 _apply_fold_snap（deferred 版 0.35s 后才跑，phase 7 量时未必已跑）；
+			# 用它返回的收底后可见高作折叠口（同帧读 scroll.size 可能还是旧值）。
+			var _snap7 := float(_sp7.call("_apply_fold_snap"))
+			var _sc7b = _sp7.get_node_or_null("SPScroll") as ScrollContainer
+			var _vb7b = _sp7.get_node_or_null("SPScroll/VBox") as VBoxContainer
+			var _live7b = _sp7.get_node_or_null("SPScroll/VBox/SPLive") as VBoxContainer
+			var _r7b: Rect2 = _sp7.get_global_rect()
+			var _vis7b: float = _snap7 if _snap7 > 0.0 else (_sc7b.size.y if _sc7b != null else -1.0)
+			var _cut7 := 0
+			var _shown7 := 0
+			if _vb7b != null:
+				for _c7 in _vb7b.get_children():
+					var _cc7 := _c7 as Control
+					if _cc7 == null or not _cc7.visible or _cc7.size.y <= 0.0:
+						continue
+					if _cc7 == _live7b:
+						for _r7c in _cc7.get_children():
+							var _rr7 := _r7c as Control
+							if _rr7 == null or not _rr7.visible or _rr7.size.y <= 0.0:
+								continue
+							var _top7 := _cc7.position.y + _rr7.position.y
+							var _bot7 := _top7 + _rr7.size.y
+							if _top7 < _vis7b - 0.5 and _bot7 > _vis7b + 0.5:
+								_cut7 += 1
+							elif _bot7 <= _vis7b + 0.5:
+								_shown7 += 1
+					else:
+						var _top7 := _cc7.position.y
+						var _bot7 := _top7 + _cc7.size.y
+						if _top7 < _vis7b - 0.5 and _bot7 > _vis7b + 0.5:
+							_cut7 += 1
+						elif _bot7 <= _vis7b + 0.5:
+							_shown7 += 1
+			_chk("16 双开：snap 后无叶子行被底缘切开", _cut7 == 0 and _shown7 > 0, "cut=" + str(_cut7) + " shown=" + str(_shown7) + " vis_h=" + str(_vis7b))
+			_chk("16 双开：snap 后面板顶仍为 452、底仍在场景栏顶 652 之上", absf(_r7b.position.y - 452.0) < 1.5 and _r7b.end.y < 652.0, str(_r7b))
 			# 总览 ABC 打开放到新 phase 再量：先关 ABC、回总览（_restore_scene_state
 			# 解除近拍 rig limits + 藏场景面板，见 phase 3 同款陷阱），切场景后等 4 帧。
 			(_main.get_node("UI/ABCPanel") as Control).visible = false
@@ -1078,7 +1117,7 @@ func _process(_delta: float) -> bool:
 	sp_panel.visible = true
 	ui.call("layout_panels")
 	_chk("双开：场景面板顶 = ABC 底 + 12", sp_panel.offset_top == 452.0, str(sp_panel.offset_top))
-	_chk("双开：场景面板底贴场景栏上方", sp_panel.anchor_bottom == 1.0 and sp_panel.offset_bottom == -84.0, str(sp_panel.offset_bottom))
+	_chk("双开：场景面板底贴场景栏上方（-76：16 图回归，-84 时“车辆 1”行被底缘切一半）", sp_panel.anchor_bottom == 1.0 and sp_panel.offset_bottom == -76.0, str(sp_panel.offset_bottom))
 	abc_panel.visible = false
 	ui.call("layout_panels")
 	_chk("单开：场景面板恢复顶 60", sp_panel.offset_top == 60.0, str(sp_panel.offset_top))
