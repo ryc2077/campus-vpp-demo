@@ -47,8 +47,10 @@ var ui_font: Font # 中文字体：启动时加载，全 UI 的文字控件都�
 @onready var labels: Labels3D = $Labels
 @onready var ui: UIController = $UI
 @onready var panel: ScenePanel = $UI/ScenePanel
+@onready var veil: ColorRect = $UI/TransitionVeil
 @onready var sun: DirectionalLight3D = $Sun
 @onready var env_node: WorldEnvironment = $WorldEnvironment
+var _veil_tween: Tween
 
 var cls_interior: ClassroomInterior
 var dist_interior: DistInterior
@@ -149,7 +151,11 @@ func _apply_ui_font(n: Node) -> void:
 func _rebuild_sim() -> void:
 	var p := {
 		"cap": 215.0, "pow": 100.0, "reserve_pct": 0.5561,
-		"pv_cap": float(bill_data["pv"]["capacity_kwp"]), "load_pk": 1100.0,
+		# load_pk 338 kW = 96 点 CSV 总负荷峰值 337.9 kW（16:00，1129 包）；
+		# 旧值 1100 使负荷恒大于光伏、全日无光伏富余，电池永远充不上电——
+		# 报告规则（只用光伏富余充电）下放电条件永不触发，储能场景会死掉。
+		# 800kWp 光伏形状不变；对照表权威数仍以 strategies.json 为准。
+		"pv_cap": float(bill_data["pv"]["capacity_kwp"]), "load_pk": 338.0,
 		"ac_set": 26.5, "ev_rate": 0.30,
 		"price_peak": float(bill_data["price"]["peak_yuan_per_kwh"]),
 		"price_valley": float(bill_data["price"]["valley_yuan_per_kwh"]),
@@ -348,6 +354,21 @@ func _set_reduced_motion(on: bool) -> void:
 	ui.reduced_motion = on
 	weather.reduced_motion = on
 
+## 过场遮罩：场景进出飞行时全屏白纱轻闪一下（0→0.15→0），
+## 盖住飞行起步的机位跳变、落点收束更干净。减弱动效时不播；
+## 截图模式（_enter_instant/_enter_frozen）不播，不污染验收图。
+## 遮罩常驻 alpha 0、mouse_filter 忽略，不挡点击。
+func _play_veil(dur_ms: int) -> void:
+	if _reduced or _shot_mode or veil == null:
+		return
+	if _veil_tween != null and _veil_tween.is_valid():
+		_veil_tween.kill()
+	veil.color.a = 0.0
+	_veil_tween = veil.create_tween()
+	_veil_tween.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	_veil_tween.tween_property(veil, "color:a", 0.15, float(dur_ms) * 0.00025)
+	_veil_tween.tween_property(veil, "color:a", 0.0, float(dur_ms) * 0.00075)
+
 func _deferred_enter(key: String) -> void:
 	if _shot_mode and _freeze_u >= 0.0:
 		_enter_frozen(key, _freeze_u)
@@ -541,6 +562,7 @@ func enter_scene(key: String) -> void:
 	_pending_exit = false
 	active_scene = key
 	_show_panel_for(key)
+	_play_veil(1000) # 过场遮罩：与 1 秒飞行同起同落（两段飞行合计也是 1 秒）
 	ui.set_scene_active(key)
 	var sc: Dictionary = scenes_data["scenes"][key]
 	if key == "classroom" or key == "dist":
@@ -593,6 +615,7 @@ func exit_scene() -> void:
 	_apply_bldA_anchor(true)
 	if active_scene == "" and not _pending_exit:
 		rig.fly_to(scenes_data["overview"]["cam"], 1000)
+		_play_veil(1000)
 		ui.set_scene_active("overview")
 		_setup_glass() # 回到总览：场景栏改实色底（池塘遮挡）
 		return
@@ -602,6 +625,7 @@ func exit_scene() -> void:
 	panel.visible = false
 	ui.layout_panels()
 	ui.set_scene_active("overview")
+	_play_veil(1000) # 过场遮罩：与回总览飞行同起同落
 	if key == "classroom" or key == "dist":
 		# 两段退出：藏内景、恢复楼体 → 楼前 500ms → 总览 500ms
 		_pending_exit = true
@@ -742,7 +766,7 @@ func _refresh_panel() -> void:
 				["装机容量", "800 kWp（规划）"],
 				["当前天气 / 光伏系数", "%s ×%.2f" % [str(current_wx.get("name", "")), float(current_wx.get("pv_factor", 1.0))]],
 				["有效日照时段（情景设定）", "%s–%s · %.1f 小时" % [SimEngine.fmt_hour(float(current_wx.get("rise", 6.0))), SimEngine.fmt_hour(float(current_wx.get("set", 19.0))), float(current_wx.get("set", 19.0)) - float(current_wx.get("rise", 6.0))]],
-				["今日累计发电", "%s kWh" % _fmt_num(float(sim.plan.get("pv_gen", 0.0)))],
+				["今日累计发电", "%s kWh" % _fmt_num(_blur10(float(sim.plan.get("pv_gen", 0.0))))],
 				["逆变器状态", "DC 转 AC 转换中" if float(st["pv"]) > 2.0 else "待机（无光照）"],
 			])
 			panel.chart.set_day(sim.plan, hour, 0.5561)
@@ -754,13 +778,13 @@ func _refresh_panel() -> void:
 			# #dc2626 红条就是这根面板 ProgressBar，不是保留线条。
 			# 保留线仍是独立元素：条下红字 Label + 图表里红色虚线，不另画条。
 			panel.set_live([
-				["储能 SOC", "%d%% · %s / 215 kWh" % [int(round(float(st["soc"]) * 100.0)), _fmt_num(float(st["soc"]) * 215.0)]],
-				["应急保留线（红区）", "55.61% · 119.57 kWh"],
+				["储能 SOC", "%d%% · %s / 215 kWh" % [int(round(float(st["soc"]) * 100.0)), _fmt_num(_blur10(float(st["soc"]) * 215.0))]],
+				["应急保留线（红区）", "55.61% · 120 kWh"],
 				["当前状态", ("放电 %d kW" % int(round(b))) if b > 1.0 else (("充电 %d kW" % int(round(-b))) if b < -1.0 else "待机")],
 				["散热风扇", "高速运转" if absf(b) > 1.0 else "低速待机"],
-				["日常放电", "条件触发：充电全部由午间光伏富余承担时才放电"],
+				["日常放电", "条件触发：午间光伏富余才放电"],
 			], [
-				{"pct": float(st["soc"]) * 100.0, "color": "#" + _soc_color(float(st["soc"])).to_html(false), "resv_pct": 55.61, "resv_kwh": "119.57"},
+				{"pct": float(st["soc"]) * 100.0, "color": "#" + _soc_color(float(st["soc"])).to_html(false), "resv_pct": 55.61, "resv_kwh": "120"},
 			])
 			panel.chart.set_day(sim.plan, hour, 0.5561)
 		"classroom":
@@ -773,7 +797,7 @@ func _refresh_panel() -> void:
 				["室外温度", "%.1f ℃ · %s" % [cls_model.tout(hour), str(current_wx.get("name", ""))]],
 				["空调状态", "2 台运行制冷中" if bool(cur["on"]) else "停机（靠热惯性维持）"],
 				["舒适度判定", "%s（舒适带 24–28 ℃）" % band],
-				["本策略今日空调电量", "%.1f kWh · %.1f 元" % [float(res["kwh"]), float(res["cost"])]],
+				["本策略今日空调电量", "%s kWh · %s 元" % [_fmt_num(_blur10(float(res["kwh"]))), _fmt_num(_blur10(float(res["cost"]))) ]],
 			])
 			panel.chart.set_temp(cls_results, cls_strategy, hour)
 		"charge":
@@ -796,13 +820,18 @@ func _refresh_panel() -> void:
 			var rate := 100.0 * float(st["grid"]) / 3000.0
 			panel.set_live([
 				["母线购电功率", "%d kW" % int(round(float(st["grid"])))],
-				["变压器负载率", "%d%%（总容量实测 3000 kVA，负载率按 kW/kVA 近似）" % int(round(rate))],
+				["变压器负载率", "%d%%（总容量 3000 kVA）" % int(round(rate))],
 				["储能 SOC", "%d%% · 保留线 55.61%%" % int(round(float(st["soc"]) * 100.0))],
 				["运行模式", "日常调度 · %s" % ("峰段" if float(st["price"]) >= 0.5583 - 0.001 else "谷段")],
 			], [
 				{"pct": rate, "color": "#dc2626" if rate > 90.0 else "#0284c7"},
 			])
 			panel.chart.set_day(sim.plan, hour, 0.5561)
+
+func _blur10(v: float) -> float:
+	# 四舍五入到十位（展示用模糊化，与 ui_controller.gd 的 _blur10 同口径）：
+	# 用电量（kWh）与费用（元）只在显示时模糊，底层仿真数保持精确。
+	return float(int(round(v / 10.0)) * 10)
 
 func _fmt_num(n: float) -> String:
 	# 千分位格式化（如 3,399）

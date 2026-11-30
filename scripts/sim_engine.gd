@@ -4,6 +4,13 @@ extends RefCounted
 ## 移植自原 Three.js Demo buildPlan()：负荷形状、价格时段、碳因子曲线、
 ## 储能充放电规则与保留线约束保持一致；电价改用 bill.json 的居民峰谷电价
 ## （峰 0.5583 / 谷 0.3583，无平段），碳因子 0.5827。
+## 规则（1129 第三轮包，与报告一致）：
+##  - 初始 SOC 即保留线 0.5561（119.57 kWh），SOC 区间 0.5561–1.0；
+##  - 不谷充：日常放电只在充电能全部由午间光伏富余承担时进行，
+##    放电须等到当日出现过光伏富余充电之后（CSV：充电 11:45–12:45，
+##    放电 18:00–20:30；上午峰段不放电）；
+##  - 碳排按年均因子 0.5827 折算总量；逐时碳因子仅用于判断充放电时段优劣，
+##    不用于总量计算。
 ## 注意：两种运行方式对照表的展示值以 strategies.json 的权威文件值为准，
 ## 本引擎的实时曲线是日内形状演示，不冒充实测曲线。
 
@@ -48,10 +55,9 @@ func build(p: Dictionary, weather: Dictionary) -> Dictionary:
 	params = p
 	wx = weather
 	var cap_line := 3000.0 # 实测：4 台主变合计 3000kVA
-	var soc_min := 0.10
-	var soc_max := 0.95
+	var floor_soc: float = params["reserve_pct"] # 保留线 SOC 下限，0.5561；SOC 区间 = 保留线–1.0
+	var soc_max := 1.0
 	var eff := 0.92
-	var floor_soc: float = params["reserve_pct"] # 保留线 SOC 下限，0.5561
 	var load: Array[float] = []
 	var pv: Array[float] = []
 	var price: Array[float] = []
@@ -76,7 +82,8 @@ func build(p: Dictionary, weather: Dictionary) -> Dictionary:
 	var soc_a: Array[float] = []
 	var ev_dis: Array[float] = []
 	var curt: Array[float] = []
-	var soc := 0.90
+	var soc := floor_soc # 初始 SOC 即保留线 0.5561（报告值；旧版 0.90 已废弃）
+	var pv_charged := false # 当日是否出现过光伏富余充电（放电的条件触发）
 	i = 0
 	while i < N:
 		var h: float = i * DT
@@ -101,22 +108,22 @@ func build(p: Dictionary, weather: Dictionary) -> Dictionary:
 			b = -chg
 			ct = -net - chg
 			g = 0.0
+			if chg > 0.0:
+				pv_charged = true # 午间光伏富余充电：当日放电的条件触发
 		elif is_valley:
-			# 条件触发（权威口径）：日常放电只在充电能全部由午间光伏富余承担时进行；
-			# 谷段充电仍按规则进行，但放电窗口由峰段规则 + 保留线锁死。
-			var room: float = maxf(0.0, 0.90 - soc) * params["cap"] / eff / DT
-			var chg3 := minf(params["pow"] * 0.8, room)
-			soc += chg3 * eff * DT / params["cap"]
-			b = -chg3
-			g = net + chg3
-		elif is_peak or net + evd > cap_line * 0.92:
+			# 不谷充（报告规则）：谷段只从电网购电，电池不动；
+			# 旧版谷段充电分支已删除（曾在谷段充到 0.90，与报告不符）。
+			g = net
+		elif (is_peak or net + evd > cap_line * 0.92) and pv_charged:
+			# 放电只在峰段、且当日已出现过光伏富余充电之后（CSV：放电 18:00–20:30）；
+			# 上午峰段 pv_charged 仍为 false，不放电（旧版 08:00 即放电的窗口已废弃）。
 			var dis := minf(minf(params["pow"], maxf(0.0, soc - floor_soc) * params["cap"] * eff / DT), maxf(0.0, net - evd))
 			soc -= dis * DT / (params["cap"] * eff)
 			b = dis
 			g = maxf(0.0, net - dis - evd)
 		else:
 			g = maxf(0.0, net - evd)
-		soc = clampf(soc, 0.0, 1.0)
+		soc = clampf(soc, floor_soc, 1.0)
 		grid.append(g)
 		batt.append(b)
 		soc_a.append(soc)
@@ -137,8 +144,10 @@ func build(p: Dictionary, weather: Dictionary) -> Dictionary:
 		var g_b: float = maxf(0.0, load[i] - pv[i])
 		cost += grid[i] * DT * price[i]
 		cost_b += g_b * DT * price[i]
-		co2 += grid[i] * DT * cf[i]
-		co2_b += g_b * DT * cf[i]
+		# 碳排按年均因子 0.5827 折算总量（报告口径）；逐时碳因子 cf[i]
+		# 仅用于判断充放电时段优劣，不参与总量累积（旧版逐时累积已废弃）。
+		co2 += grid[i] * DT * params["cf_avg"]
+		co2_b += g_b * DT * params["cf_avg"]
 		peak = maxf(peak, grid[i])
 		peak_b = maxf(peak_b, g_b)
 		pv_gen += pv[i] * DT
@@ -161,7 +170,7 @@ func build(p: Dictionary, weather: Dictionary) -> Dictionary:
 ## 当前时刻（小时，0-24）的仿真状态，供 3D 与面板读取。
 func state_at(hour: float) -> Dictionary:
 	if plan.is_empty():
-		return {"soc": 0.9, "pv": 0.0, "load": 0.0, "grid": 0.0, "batt": 0.0, "ev": 0.0, "hour": hour, "price": 0.0, "cf": 0.0}
+		return {"soc": 0.5561, "pv": 0.0, "load": 0.0, "grid": 0.0, "batt": 0.0, "ev": 0.0, "hour": hour, "price": 0.0, "cf": 0.0}
 	var idx := clampi(int(hour / DT), 0, N - 1)
 	return {
 		"soc": plan["soc"][idx], "pv": plan["pv"][idx], "load": plan["load"][idx],

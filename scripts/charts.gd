@@ -20,7 +20,7 @@ var reserve_pct := 0.5561
 
 const AXIS_COL := Color("#64748b") # 轴字/刻度：白底约 4.8:1
 const TEXT_COL := Color("#1e293b") # 图例/标注文字
-const LABEL_SIZE := 12
+const LABEL_SIZE := 13 # 图例/轴字 13px（改版放大一档；原 12px 在 360px 宽图上偏小）
 
 func set_day(p: Dictionary, h: float, res_pct: float) -> void:
 	mode = "day"
@@ -52,7 +52,7 @@ func _x_ticks(w: float) -> Array:
 func _legend_item(font: Font, x: float, y: float, text: String, col: Color) -> float:
 	draw_rect(Rect2(x, y - 9, 10, 10), col)
 	draw_string(font, Vector2(x + 14, y), text, HORIZONTAL_ALIGNMENT_LEFT, -1, LABEL_SIZE, TEXT_COL)
-	return x + 14.0 + float(text.length()) * 7.0 + 14.0
+	return x + 14.0 + float(text.length()) * 7.5 + 14.0
 
 func _draw_dashed_series(arr: Array, x_of: Callable, y_of: Callable, col: Color, width: float, dash_len: float = 6.0, gap_len: float = 4.0) -> void:
 	# 沿折线走虚线：dash 实、gap 空，按线段长度切分

@@ -30,7 +30,7 @@ var reduced_motion := false
 var _wx_buttons: Dictionary = {}
 var _scene_buttons: Dictionary = {}
 var _springs := PressSpringSet.new()
-var _abc_font_size := 16
+var _abc_font_size := 18 # 对照表字号 18px（改版放大；窄屏 16px，见 _apply_narrow_layout）
 var _narrow_w := -1.0
 var _scene_panel: PanelContainer
 var _abc_tween: Tween
@@ -161,9 +161,9 @@ func _apply_narrow_layout(w: float) -> void:
 		var b: Button = _wx_buttons[k]
 		b.custom_minimum_size = Vector2(40 if narrow_wx else 48, 44)
 	wx_pill.offset_left = -308.0 if narrow_wx else -364.0
-	# ABC 面板：672 以下满宽（左右各留 12px）；560 以下表格字 14px（重建一次）。
-	var new_size := 14 if w < 560.0 else 16
-	abc_panel.offset_left = -(w - 24.0) if w < 672.0 else -560.0
+	# ABC 面板：672 以下满宽（左右各留 12px）；560 以下表格字 16px（重建一次）。
+	var new_size := 16 if w < 560.0 else 18
+	abc_panel.offset_left = -(w - 24.0) if w < 672.0 else -692.0
 	if new_size != _abc_font_size:
 		_abc_font_size = new_size
 		if not strategies.is_empty():
@@ -213,9 +213,11 @@ func _play_abc_enter() -> void:
 	abc_panel.scale = Vector2(0.95, 0.95)
 	abc_panel.modulate.a = 0.0
 	_abc_tween = abc_panel.create_tween()
-	_abc_tween.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	_abc_tween.tween_property(abc_panel, "scale", Vector2.ONE, 0.18)
-	_abc_tween.parallel().tween_property(abc_panel, "modulate:a", 1.0, 0.18)
+	# 入场带一点回弹（TRANS_BACK）：落点轻 overshoot 后归位，比纯 ease-out 更利落；
+	# 幅度小（scale 只从 0.95 起），不显夸张。减弱动效分支不受影响。
+	_abc_tween.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_abc_tween.tween_property(abc_panel, "scale", Vector2.ONE, 0.22)
+	_abc_tween.parallel().tween_property(abc_panel, "modulate:a", 1.0, 0.22)
 
 ## 退出比进入快：120ms（进入的 67%），只淡出不缩放；中途再打开会杀掉退出 tween。
 func _close_abc() -> void:
@@ -268,11 +270,14 @@ func set_playing(p: bool) -> void:
 	playing = p
 	play_button.text = "暂停仿真" if p else "开始仿真"
 
-## 正文 16px（UI/UX Pro Max 硬性线）；密集数据表也不例外——ABC 面板已加宽到 548px 容纳。
+## 正文 18px（改版放大；UI/UX Pro Max 硬性线是 ≥16px，密集数据表也不例外）。
+## 敏感数模糊化（展示用）：用电量（kWh）、费用（元）、碳（kg）、峰值（kW）
+## 一律四舍五入到十位（如 1328.55→1,330、48.99→50）；底层 JSON 保持精确数，
+## 自用率、保供时长、温度等非敏感量不模糊。_blur10 只用于显示，不参与计算。
 ## bold 只表示“本行是重点行”，不改颜色：之前 bold 分支无条件把颜色盖成 #0f172a，
 ## 导致 B 行的绿色名与保供列的语义色（绿/红）全是死代码，且 A 行因缺 backup_ok 字段被误标红。
 ## 语义色由调用方传入的 color 决定，bold 不再覆盖。
-func _mk_label(text: String, bold: bool = false, color: Color = Color("#1e293b"), size: int = 16) -> Label:
+func _mk_label(text: String, bold: bool = false, color: Color = Color("#1e293b"), size: int = 18) -> Label:
 	var l := Label.new()
 	l.text = text
 	if font != null:
@@ -280,6 +285,10 @@ func _mk_label(text: String, bold: bool = false, color: Color = Color("#1e293b")
 	l.add_theme_color_override("font_color", color)
 	l.add_theme_font_size_override("font_size", size)
 	return l
+
+func _blur10(v: float) -> int:
+	# 四舍五入到十位（展示用模糊化）：1328.55→1330、48.99→50、87.8→90。
+	return int(round(v / 10.0)) * 10
 
 func _str_thousands(n: int) -> String:
 	# 千分位格式化（如 22000 → 22,000）
@@ -306,10 +315,12 @@ func _build_abc() -> void:
 		# 本研究行名用深绿 #047857（白底约 5:1；之前 #059669 仅 3.77:1 未达 AA）
 		var name_col := Color("#047857") if key == "study" else Color("#1e293b")
 		abc_grid.add_child(_mk_label(String(st["name"]), key == "study", name_col, fs))
-		abc_grid.add_child(_mk_label("%.1f" % float(st["grid_kwh_day"]), key == "study", Color("#1e293b"), fs))
-		abc_grid.add_child(_mk_label("%.2f" % float(st["cost_yuan_day"]), key == "study", Color("#1e293b"), fs))
-		abc_grid.add_child(_mk_label("%.2f" % float(st["co2_kg_day"]), key == "study", Color("#1e293b"), fs))
-		abc_grid.add_child(_mk_label("%.1f" % float(st["peak_kw"]), key == "study", Color("#1e293b"), fs))
+		# 展示模糊化：外购（kWh）、电费（元）、碳（kg）、峰值（kW）到十位；
+		# 自用率、保供时长不模糊。底层 strategies.json 保持精确数。
+		abc_grid.add_child(_mk_label(_str_thousands(_blur10(float(st["grid_kwh_day"]))), key == "study", Color("#1e293b"), fs))
+		abc_grid.add_child(_mk_label(_str_thousands(_blur10(float(st["cost_yuan_day"]))), key == "study", Color("#1e293b"), fs))
+		abc_grid.add_child(_mk_label(_str_thousands(_blur10(float(st["co2_kg_day"]))), key == "study", Color("#1e293b"), fs))
+		abc_grid.add_child(_mk_label(str(_blur10(float(st["peak_kw"]))), key == "study", Color("#1e293b"), fs))
 		abc_grid.add_child(_mk_label("%.1f%%" % float(st["self_use_pct"]), key == "study", Color("#1e293b"), fs))
 		# 保供是否达标按保留线 4h 判定（现状 7.91h、本研究 4.40h 均达标）；
 		# 之前按 backup_ok 字段判定，旧版缺字段时默认 false 曾被误标红。
@@ -317,9 +328,11 @@ func _build_abc() -> void:
 		var bk := "%.2fh 达标" % float(st["backup_h"]) if ok else "%.2fh 不达标" % float(st["backup_h"])
 		abc_grid.add_child(_mk_label(bk, key == "study", Color("#047857") if ok else Color("#dc2626"), fs))
 	var d: Dictionary = strategies["delta_vs_base"]
-	abc_note.text = "本研究相对现状：日减外购 %.1f kWh、日省电费 %.2f 元、日减碳 %.2f kg、削峰 %.1f kW；扣循环损耗 %.1f 元/日后净收益约 %.1f 元/日。按 250 教学日：年省电约 %s kWh、年减碳约 %d 吨。保供 %.2f h 达标。" % [
-		-float(d["grid_kwh_day"]), -float(d["cost_yuan_day"]), -float(d["co2_kg_day"]), -float(d["peak_kw"]),
-		float(d["cycle_loss_yuan_day"]), float(d["net_yuan_day"]),
-		_str_thousands(int(annual["save_kwh"])), int(annual["save_co2_t"]),
-		float(strategies["strategies"]["study"]["backup_h"])
+	# 注释只留核心数：派生量（kWh/元/kg/kW）到十位，年化与保供不模糊；
+	# “扣损耗后净收益”一句带过，不展开。保供达标已在表内，不重复写。
+	abc_note.text = "日减外购 %s kWh、日省电费 %s 元、日减碳 %s kg、削峰 %s kW；扣损耗后净收益约 %s 元/日；年省电约 %s kWh、年减碳约 %.1f 吨。" % [
+		_str_thousands(_blur10(-float(d["grid_kwh_day"]))), _str_thousands(_blur10(-float(d["cost_yuan_day"]))),
+		_str_thousands(_blur10(-float(d["co2_kg_day"]))), _str_thousands(_blur10(-float(d["peak_kw"]))),
+		_str_thousands(_blur10(float(d["net_yuan_day"]))),
+		_str_thousands(int(annual["save_kwh"])), float(annual["save_co2_t"]),
 	]

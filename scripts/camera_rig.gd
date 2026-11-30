@@ -71,6 +71,8 @@ static func _ease_out_strong(u: float) -> float:
 	return 1.0 - pow(1.0 - u, 3.0)
 
 ## 冻结帧检查：把 from→to 的飞行在进度 u 处求值并直接落位（?freeze=0.5 截图用）。
+## 弧线抬升（改版）：el 弧 +0.13、dist 弧 +26m，飞入时先抬后落、轨迹更明显；
+## 仍是强 ease-out（起步快、落点速度归零），不改缓动曲线。
 func apply_eased_between(from_cam: Dictionary, to_cam: Dictionary, u: float) -> void:
 	var fe := _ease_out_strong(clampf(u, 0.0, 1.0))
 	var arc := sin(fe * PI)
@@ -78,8 +80,8 @@ func apply_eased_between(from_cam: Dictionary, to_cam: Dictionary, u: float) -> 
 	var tt: Array = to_cam["target"]
 	var d_az: float = atan2(sin(float(to_cam["az"]) - float(from_cam["az"])), cos(float(to_cam["az"]) - float(from_cam["az"])))
 	az = float(from_cam["az"]) + d_az * fe
-	el = float(from_cam["el"]) + (float(to_cam["el"]) - float(from_cam["el"])) * fe + arc * 0.10
-	dist = float(from_cam["dist"]) + (float(to_cam["dist"]) - float(from_cam["dist"])) * fe + arc * 20.0
+	el = float(from_cam["el"]) + (float(to_cam["el"]) - float(from_cam["el"])) * fe + arc * 0.13
+	dist = float(from_cam["dist"]) + (float(to_cam["dist"]) - float(from_cam["dist"])) * fe + arc * 26.0
 	target = Vector3(ft[0], ft[1], ft[2]).lerp(Vector3(tt[0], tt[1], tt[2]), fe)
 	_fly = {}
 
@@ -109,8 +111,8 @@ func _process(delta: float) -> void:
 		var f: Dictionary = _fly["from"]
 		var t: Dictionary = _fly["to"]
 		az = float(f["az"]) + (float(t["az"]) - float(f["az"])) * fe
-		el = float(f["el"]) + (float(t["el"]) - float(f["el"])) * fe + arc * 0.10
-		dist = float(f["dist"]) + (float(t["dist"]) - float(f["dist"])) * fe + arc * 20.0
+		el = float(f["el"]) + (float(t["el"]) - float(f["el"])) * fe + arc * 0.13
+		dist = float(f["dist"]) + (float(t["dist"]) - float(f["dist"])) * fe + arc * 26.0
 		var ft: Vector3 = f["target"]
 		var tt: Vector3 = t["target"]
 		target = ft.lerp(tt, fe)

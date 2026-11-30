@@ -310,7 +310,7 @@ visible = false
 anchors_preset = 1
 anchor_left = 1.0
 anchor_right = 1.0
-offset_left = -560.0
+offset_left = -692.0
 offset_top = 60.0
 offset_right = -12.0
 offset_bottom = 440.0
@@ -321,7 +321,7 @@ theme_override_constants/separation = 8
 
 [node name="ABCTitle" type="Label" parent="UI/ABCPanel/VBox"]
 theme_override_colors/font_color = Color(0.059, 0.09, 0.165, 1)
-theme_override_font_sizes/font_size = 16
+theme_override_font_sizes/font_size = 18
 text = "两种运行方式对照（9 月高峰典型日）"
 
 [node name="ABCGrid" type="GridContainer" parent="UI/ABCPanel/VBox"]
@@ -332,8 +332,8 @@ columns = 7
 unique_name_in_owner = true
 autowrap_mode = 2
 theme_override_colors/font_color = Color(0.278, 0.333, 0.412, 1)
-theme_override_font_sizes/font_size = 16
-text = "本研究相对现状：日减外购 87.8 kWh、日省电费 48.99 元、日减碳 51.14 kg、削峰 54.5 kW。"
+theme_override_font_sizes/font_size = 18
+text = "日减外购 90 kWh、日省电费 50 元、日减碳 50 kg、削峰 50 kW；扣损耗后净收益约 20 元/日；年省电约 22,000 kWh、年减碳约 12.8 吨。"
 
 [node name="ABCClose" type="Button" parent="UI/ABCPanel/VBox"]
 unique_name_in_owner = true
@@ -346,7 +346,7 @@ visible = false
 anchors_preset = 1
 anchor_left = 1.0
 anchor_right = 1.0
-offset_left = -372.0
+offset_left = -412.0
 offset_top = 60.0
 offset_right = -12.0
 offset_bottom = 620.0
@@ -365,7 +365,7 @@ theme_override_constants/separation = 8
 [node name="SPTitle" type="Label" parent="UI/ScenePanel/SPScroll/VBox/SPTitleRow"]
 size_flags_horizontal = 3
 theme_override_colors/font_color = Color(0.059, 0.09, 0.165, 1)
-theme_override_font_sizes/font_size = 16
+theme_override_font_sizes/font_size = 18
 text = "场景"
 
 [node name="SPMinBtn" type="Button" parent="UI/ScenePanel/SPScroll/VBox/SPTitleRow"]
@@ -379,7 +379,7 @@ theme_override_constants/separation = 8
 theme_override_constants/separation = 4
 
 [node name="SPChart" type="Control" parent="UI/ScenePanel/SPScroll/VBox"]
-custom_minimum_size = Vector2(320, 200)
+custom_minimum_size = Vector2(360, 200)
 size_flags_vertical = 3
 script = ExtResource("8")
 
@@ -399,4 +399,14 @@ theme_override_colors/font_color = Color(0.118, 0.161, 0.231, 1)
 theme_override_colors/font_outline_color = Color(1, 1, 1, 0.9)
 theme_override_constants/outline_size = 4
 theme_override_font_sizes/font_size = 14
-text = "拖动旋转 · 滚轮缩放 · 点击设施进入场景 · 场景面板只留图表与数据"
+text = "拖动旋转 · 滚轮缩放 · 点击设施进入场景"
+
+[node name="TransitionVeil" type="ColorRect" parent="UI"]
+unique_name_in_owner = true
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+color = Color(1, 1, 1, 0)

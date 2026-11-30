@@ -32,7 +32,7 @@ var _cls_sel: OptionButton
 var _shell_btn: Button # 储能外壳开关按钮：进场自动开壳时 main.gd 靠它同步文案
 
 func _ready() -> void:
-	custom_minimum_size = Vector2(330, 0)
+	custom_minimum_size = Vector2(370, 0)
 	title_label = $SPScroll/VBox/SPTitleRow/SPTitle
 	extra_box = $SPScroll/VBox/SPExtra
 	live_box = $SPScroll/VBox/SPLive
@@ -70,9 +70,11 @@ func _play_enter() -> void:
 	scale = Vector2(0.95, 0.95)
 	modulate.a = 0.0
 	_enter_tween = create_tween()
-	_enter_tween.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	_enter_tween.tween_property(self, "scale", Vector2.ONE, 0.18)
-	_enter_tween.parallel().tween_property(self, "modulate:a", 1.0, 0.18)
+	# 入场带一点回弹（TRANS_BACK，见 ui_controller.gd ABC 面板同款）：
+	# 落点轻 overshoot 后归位，比纯 ease-out 更利落；减弱动效分支不受影响。
+	_enter_tween.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_enter_tween.tween_property(self, "scale", Vector2.ONE, 0.22)
+	_enter_tween.parallel().tween_property(self, "modulate:a", 1.0, 0.22)
 
 func build(title: String, extra_kind: String, shell_open: bool) -> void:
 	title_label.text = title
@@ -90,7 +92,7 @@ func build(title: String, extra_kind: String, shell_open: bool) -> void:
 		if font != null:
 			lab.add_theme_font_override("font", font)
 		lab.add_theme_color_override("font_color", Color("#1e293b"))
-		lab.add_theme_font_size_override("font_size", 16)
+		lab.add_theme_font_size_override("font_size", 18)
 		extra_box.add_child(lab)
 		var sel := OptionButton.new()
 		if font != null:
@@ -146,18 +148,18 @@ func set_live(rows: Array, bars: Array = []) -> void:
 		if font != null:
 			k.add_theme_font_override("font", font)
 		k.add_theme_color_override("font_color", Color("#475569"))
-		k.add_theme_font_size_override("font_size", 16)
+		k.add_theme_font_size_override("font_size", 18)
 		var v := Label.new()
 		v.text = String(r[1])
 		if font != null:
 			v.add_theme_font_override("font", font)
 		# P0：数值列必须显式深色——Godot 默认 Label 是白色，白底面板上完全不可读
 		v.add_theme_color_override("font_color", Color("#1e293b"))
-		v.add_theme_font_size_override("font_size", 16)
+		v.add_theme_font_size_override("font_size", 18)
 		v.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		# 面板定宽 360px：长数值（如“条件触发：充电全部由午间光伏富余承担时才放电”）
-		# 不换行会把面板撑到 511px、右缘出屏（Actions 截图实测）。允许换行，宁可多一行。
+		# 面板定宽 400px：长数值（如“条件触发：午间光伏富余才放电”）
+		# 不换行会把面板撑大、右缘出屏（Actions 截图实测）。允许换行，宁可多一行。
 		v.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		h.add_child(k)
 		h.add_child(v)
@@ -190,7 +192,7 @@ func set_live(rows: Array, bars: Array = []) -> void:
 			if font != null:
 				resv.add_theme_font_override("font", font)
 			resv.add_theme_color_override("font_color", Color("#dc2626"))
-			resv.add_theme_font_size_override("font_size", 16)
+			resv.add_theme_font_size_override("font_size", 18)
 			resv.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			live_box.add_child(resv)
 
@@ -203,19 +205,19 @@ func set_minimized(m: bool) -> void:
 	minimize_toggled.emit(m)
 
 
-## 窄屏（P2-1）：面板满宽（左右各留 12px），图表取消 320px 强制最小宽，
-## 跟着面板宽走；最小宽 330px → 280px。
+## 窄屏（P2-1）：面板满宽（左右各留 12px），图表取消 360px 强制最小宽，
+## 跟着面板宽走；最小宽 370px → 280px。
 func apply_narrow_layout(w: float) -> void:
 	if w < 672.0:
 		offset_left = -(w - 24.0)
 		custom_minimum_size = Vector2(280, 0)
 		chart.custom_minimum_size = Vector2(0, 200)
 	else:
-		offset_left = -372.0
-		custom_minimum_size = Vector2(330, 0)
-		# 图表高 180（原 200）：长行换行后内容高 +20px，储能面板会长到 585、
-		# 底边 645 压到场景栏顶（636）上；降 20px 留出余量。
-		chart.custom_minimum_size = Vector2(320, 180)
+		offset_left = -412.0
+		custom_minimum_size = Vector2(370, 0)
+		# 图表 360×200（改版放大：宽 320→360 与面板同宽，高 180→200；
+		# 长行换行后内容高 +20px 已由 ScrollContainer 兜底，不再压场景栏）。
+		chart.custom_minimum_size = Vector2(360, 200)
 
 func _on_min_pressed() -> void:
 	set_minimized(not _minimized)

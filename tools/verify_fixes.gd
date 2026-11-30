@@ -360,7 +360,7 @@ func _process(_delta: float) -> bool:
 			var _bar_fb2 = _main.get_node("UI/SceneBar/BarGlassFallback")
 			_chk("场景页（配电房）：场景栏玻璃关、实色 fallback 开", not _bar_glass2.visible and _bar_fb2.visible, str(_bar_glass2.visible) + "/" + str(_bar_fb2.visible))
 			var panel2 = _main.get_node("UI/ScenePanel")
-			_chk("配电房面板宽 ≤372（不撑出屏）", panel2.size.x <= 372.0, str(panel2.size))
+			_chk("配电房面板宽 ≤412（不撑出屏）", panel2.size.x <= 412.0, str(panel2.size))
 			# ---- R2-T6 配电房黄雾：GLB 分支墙/顶 7 节点应已冷色补偿
 			#（dist_interior.gd _neutralize_glb_background：Wall_* ×6 + Ceiling；
 			# 回退分支无 GLB，跳过，CI 跑 GLB 路径）。只量材质状态，不渲染。
@@ -534,9 +534,9 @@ func _process(_delta: float) -> bool:
 			var _labels_fz = _main.get_node("Labels")
 			_labels_fz.call("_update")
 			# 同总览的 dist 守卫：冻结帧 easeOutCubic(0.5)=0.875、弧线抬升后
-			# dist = 275 + (38−275)×0.875 + sin(0.875π)×20 ≈ 75.3；若 limits
+			# dist = 275 + (38−275)×0.875 + sin(0.875π)×26 ≈ 77.6；若 limits
 			# 意外钳住会变成 36，盒不交就是空通过。
-			_chk("冻结帧：屋顶光伏与艺体馆字盒不重叠（净空 ≥20px）", _labels_pair_clear(_labels_fz, 20.0) and absf(_main.rig.dist - 75.28) < 1.0, _labels_pair_detail(_labels_fz) + " dist=" + str(_main.rig.dist))
+			_chk("冻结帧：屋顶光伏与艺体馆字盒不重叠（净空 ≥20px）", _labels_pair_clear(_labels_fz, 20.0) and absf(_main.rig.dist - 77.57) < 1.0, _labels_pair_detail(_labels_fz) + " dist=" + str(_main.rig.dist))
 			var _band_fz: Array = _labels_band_detail(_labels_fz)
 			_chk("冻结帧：屏内标签渲染中心都不进顶栏/场景栏（90≤y≤642）", bool(_band_fz[0]), String(_band_fz[1]))
 			# ---- 09-freeze 面板遮挡（同类旧局限）：修前二号 overlap 1.0、创造力中心 0.88，
@@ -565,7 +565,9 @@ func _process(_delta: float) -> bool:
 				if _sp5.x >= 0.0 and _sp5.x <= 1280.0 and _sp5.y >= 0.0 and _sp5.y <= 720.0:
 					_fz_on += 1
 			var _fz_off: Array = _offscreen_visible_texts(_labels_fz)
-			_chk("冻结帧审计：屏内可见 4 条、屏外可见 2 条（宿舍楼 A / 操场 · 田径场）", _fz_on == 4 and _fz_off == ["宿舍楼 A", "操场 · 田径场"], "onscreen=" + str(_fz_on) + " offscreen=" + str(_fz_off))
+			# 1129 改版场景面板 360→400：实验楼字盒右缘 869.7 跨进面板左缘 868（约 2px），
+			# 9 档全撞面板，按现有机制隐藏，屏内由 4 条变 3 条（一号/艺体馆/屋顶光伏）。
+			_chk("冻结帧审计：屏内可见 3 条、屏外可见 2 条（宿舍楼 A / 操场 · 田径场）", _fz_on == 3 and _fz_off == ["宿舍楼 A", "操场 · 田径场"], "onscreen=" + str(_fz_on) + " offscreen=" + str(_fz_off))
 			var _fz_ap_out := true
 			for _d6 in _labels_fz.defs:
 				if _fz_off.has(String(_d6["text"])):
@@ -598,9 +600,9 @@ func _process(_delta: float) -> bool:
 		if _frames >= 23:
 			# ---- 04-charge 面板遮挡（同类旧局限）：修前三号右缘约 16px 被面板切
 			# （overlap 0.20，档位上下逃不出纵贯面板）、配电房 / 配电变压器 /
-			# 储能 SOC 整条在面板后（overlap 1.0/0.97/1.0）；修后四者都应隐藏，
-			# 创造力中心与充电区 · V2G 在面板外仍可见（创造力因三号让位从 y168 上移到 y102，
-			# 仍在面板外、无新重叠，见探针逐项对照）。
+			# 储能 SOC 整条在面板后（overlap 1.0/0.97/1.0）；修后四者都应隐藏。
+			# 1129 改版场景面板 360→400：创造力中心候选字盒 x760–880 在 9 档全跨进
+			# 面板左缘 868（约 12px），按现有机制隐藏；充电区 · V2G 仍在面板外可见。
 			var _labels_ch = _main.get_node("Labels")
 			_labels_ch.call("_update")
 			var _panel_ch: Array = _labels_panel_detail(_labels_ch)
@@ -609,7 +611,7 @@ func _process(_delta: float) -> bool:
 			_chk("04-charge：配电房标签藏掉（整条在面板后）", not _label_visible(_labels_ch, "配电房"), "visible=" + str(_label_visible(_labels_ch, "配电房")))
 			_chk("04-charge：配电变压器标签藏掉（整条在面板后）", not _label_visible(_labels_ch, "配电变压器"), "visible=" + str(_label_visible(_labels_ch, "配电变压器")))
 			_chk("04-charge：储能 SOC 标签藏掉（整条在面板后）", not _soc_visible(_labels_ch), "visible=" + str(_soc_visible(_labels_ch)))
-			_chk("04-charge：创造力中心仍屏内可见（在面板外，未被误藏）", _label_onscreen_visible(_labels_ch, "创造力中心"), "visible=" + str(_label_visible(_labels_ch, "创造力中心")))
+			_chk("04-charge：创造力中心标签藏掉（面板加宽后字盒右缘 880 跨进面板左缘 868，9 档全撞）", not _label_visible(_labels_ch, "创造力中心"), "visible=" + str(_label_visible(_labels_ch, "创造力中心")))
 			_chk("04-charge：充电区 · V2G 仍屏内可见（在面板外，未被误藏）", _label_onscreen_visible(_labels_ch, "充电区 · V2G"), "visible=" + str(_label_visible(_labels_ch, "充电区 · V2G")))
 			var _band_ch: Array = _labels_band_detail(_labels_ch)
 			_chk("04-charge：屏内标签渲染中心都不进顶栏/场景栏（90≤y≤642）", bool(_band_ch[0]), String(_band_ch[1]))
@@ -621,11 +623,12 @@ func _process(_delta: float) -> bool:
 		return false
 	if _phase == 7:
 		if _frames >= 27:
-			# ---- 04-charge ABC 打开（本轮主修）：ABC rect (720,60,548,380) 与场景面板
+			# ---- 04-charge ABC 打开（本轮主修）：ABC rect (588,60,680,380) 与场景面板
 			# 同一模式作碰撞区。修前 ABC 打开态屏内可见 7 条，其中 5 条在 ABC 矩形里
 			#（三号/创造力中心/配电房/配电变压器/储能 SOC，overlap 1.0/1.0/1.0/0.97/1.0，
-			# 其中三号等 4 条是场景面板下移后从面板后复活的）；修后 5 条都应隐藏，
-			# 只剩操场与充电区 · V2G 在 ABC 外可见，场景面板（已下移）也仍无相交。
+			# 其中三号等 4 条是场景面板下移后从面板后复活的）；修后 5 条都应隐藏。
+			# 1129 改版 ABC 548→680：充电区 · V2G 字盒 567–713 跨进 ABC 左缘 588，
+			# 也藏掉，修后共 6 条藏掉，只剩操场在 ABC 外可见，场景面板（已下移）也仍无相交。
 			var _labels_ab = _main.get_node("Labels")
 			_labels_ab.call("_update")
 			var _abc_ch: Array = _labels_abc_detail(_labels_ab)
@@ -638,7 +641,7 @@ func _process(_delta: float) -> bool:
 			_chk("04-charge ABC 打开：配电变压器标签藏掉（在 ABC 矩形里）", not _label_visible(_labels_ab, "配电变压器"), "visible=" + str(_label_visible(_labels_ab, "配电变压器")))
 			_chk("04-charge ABC 打开：储能 SOC 标签藏掉（在 ABC 矩形里）", not _soc_visible(_labels_ab), "visible=" + str(_soc_visible(_labels_ab)))
 			_chk("04-charge ABC 打开：操场 · 田径场仍屏内可见（在 ABC 外，未被误藏）", _label_onscreen_visible(_labels_ab, "操场 · 田径场"), "visible=" + str(_label_visible(_labels_ab, "操场 · 田径场")))
-			_chk("04-charge ABC 打开：充电区 · V2G 仍屏内可见（在 ABC 外，未被误藏）", _label_onscreen_visible(_labels_ab, "充电区 · V2G"), "visible=" + str(_label_visible(_labels_ab, "充电区 · V2G")))
+			_chk("04-charge ABC 打开：充电区 · V2G 标签藏掉（在 ABC 矩形里，ABC 加宽后左缘 588）", not _label_visible(_labels_ab, "充电区 · V2G"), "visible=" + str(_label_visible(_labels_ab, "充电区 · V2G")))
 			var _band_ab: Array = _labels_band_detail(_labels_ab)
 			_chk("04-charge ABC 打开：屏内标签渲染中心都不进顶栏/场景栏（90≤y≤642）", bool(_band_ab[0]), String(_band_ab[1]))
 			# ---- 16 双开溢出修补：场景面板内容包进 SPScroll（滚动方案）----
@@ -653,7 +656,7 @@ func _process(_delta: float) -> bool:
 			# scale 0.95→1.0 动效可能还在跑（CI 量到 scale 0.981：宽 353.2、高
 			# 180.5，右缘不动、顶边不动）；终态 360×184，量值按当前 scale 折算。
 			var _s7: Vector2 = _sp7.scale
-			_chk("16 双开：场景面板 rect 顶 452 / 底 636（不被内容最小高撑大，进场缩放已折算）", absf(_r7.position.y - 452.0) < 1.5 and absf(_r7.size.y - 184.0 * _s7.y) < 1.5 and absf(_r7.size.x - 360.0 * _s7.x) < 1.5, str(_r7) + " scale=" + str(_s7))
+			_chk("16 双开：场景面板 rect 顶 452 / 底 636（不被内容最小高撑大，进场缩放已折算）", absf(_r7.position.y - 452.0) < 1.5 and absf(_r7.size.y - 184.0 * _s7.y) < 1.5 and absf(_r7.size.x - 400.0 * _s7.x) < 1.5, str(_r7) + " scale=" + str(_s7))
 			_chk("16 双开：场景面板底边在场景栏顶 652 之上（不盖底部导航）", _r7.end.y < 652.0, str(_r7))
 			var _sc7 = _sp7.get_node_or_null("SPScroll") as ScrollContainer
 			var _vb7 = _sp7.get_node_or_null("SPScroll/VBox") as VBoxContainer
@@ -687,7 +690,7 @@ func _process(_delta: float) -> bool:
 		return false
 	if _phase == 8:
 		if _frames >= 31:
-			# 总览无场景面板：ABC 单开，rect 同为 (720,60,548,380)。
+			# 总览无场景面板：ABC 单开，rect 同为 (588,60,680,380)。
 			(_main.get_node("UI/ABCPanel") as Control).visible = true
 			_main.get_node("UI").call("layout_panels")
 			_phase = 9
@@ -695,11 +698,11 @@ func _process(_delta: float) -> bool:
 	if _phase == 9:
 		if _frames >= 35:
 			# ---- 总览 ABC 打开（本轮主修，标签最密的一处）：当前总览屏内可见
-			# 18 条（一号锚点修补后），其中 7 条在 ABC 矩形里（二号 0.29、实验楼 0.45、
+			# 18 条（一号锚点修补后），其中 8 条在 ABC 矩形里（一号 0.85、二号 0.29、实验楼 0.45、
 			# 创造力中心 1.0、餐厅 1.0、配电房 1.0、配电变压器 0.46、储能 SOC 1.0）；
-			# 修后 6 条藏掉，储能 SOC 走 +88 档逃到 ABC 底边之下（y381→469，字盒顶 454 ≥ ABC 底 440），
+			# 修后 7 条藏掉，储能 SOC 走 +88 档逃到 ABC 底边之下（y381→469，字盒顶 454 ≥ ABC 底 440），
 			# 宿舍楼 A/B 各被它顶下 +22（511→533、563→585），仍在面板外、无新重叠；
-			# 一号教学楼盒右缘 688.5 < ABC 左缘 720，不在 ABC 矩形里，打开态仍可见。
+			# 一号教学楼盒 570–690 跨进 ABC 左缘 588（1129 改版 ABC 548→680 的合法后果），打开态藏掉。
 			var _labels_ov2 = _main.get_node("Labels")
 			_labels_ov2.call("_update")
 			var _abc_ov: Array = _labels_abc_detail(_labels_ov2)
@@ -713,9 +716,10 @@ func _process(_delta: float) -> bool:
 			var _soc_sp2 := _soc_sp(_labels_ov2)
 			_chk("总览 ABC 打开：储能 SOC 走 +88 档逃到 ABC 底边之下（455≤y≤485）", _soc_onscreen_visible(_labels_ov2) and _soc_sp2.y >= 455.0 and _soc_sp2.y <= 485.0, "y=" + str(_soc_sp2.y))
 			# 一号教学楼标签（F1 取景代价已修回，main.gd _apply_bldA_anchor）：
-			# 总览锚点改用屋顶北缘高位 (-53,23,-37)，+44 档落到 (630,316)，盒右缘
-			# 688.5 < ABC 左缘 720，不在 ABC 矩形里；ABC 打开态仍可见，不是误藏。
-			_chk("总览 ABC 打开：一号教学楼仍屏内可见（一号锚点修补，在 ABC 矩形外）", _label_onscreen_visible(_labels_ov2, "一号教学楼"), "visible=" + str(_label_visible(_labels_ov2, "一号教学楼")))
+			# 总览锚点改用屋顶北缘高位 (-53,23,-37)，+44 档落到 (630,316)，盒 570–690；
+			# 旧 ABC 左缘 720 时在矩形外、打开态可见，1129 改版 ABC 左缘变 588 后跨进矩形，
+			# 打开态藏掉（合法后果），ABC 关闭态仍可见。
+			_chk("总览 ABC 打开：一号教学楼标签藏掉（在 ABC 矩形里，ABC 加宽后左缘 588）", not _label_visible(_labels_ov2, "一号教学楼"), "visible=" + str(_label_visible(_labels_ov2, "一号教学楼")))
 			_chk("总览 ABC 打开：宿舍楼 A 仍屏内可见（被 SOC 顶下 +22，仍在面板外）", _label_onscreen_visible(_labels_ov2, "宿舍楼 A"), "visible=" + str(_label_visible(_labels_ov2, "宿舍楼 A")))
 			var _band_ov2: Array = _labels_band_detail(_labels_ov2)
 			_chk("总览 ABC 打开：屏内标签渲染中心都不进顶栏/场景栏（90≤y≤642）", bool(_band_ov2[0]), String(_band_ov2[1]))
@@ -956,7 +960,7 @@ func _process(_delta: float) -> bool:
 	_chk("ABCTitle 深色 #0f172a", _col(_label_color(abc_title)) == "#0f172a", _col(_label_color(abc_title)))
 	var abc_note := _main.get_node("UI/ABCPanel/VBox/ABCNote") as Label
 	_chk("ABCNote 深色 #475569", _col(_label_color(abc_note)) == "#475569", _col(_label_color(abc_note)))
-	_chk("ABCNote 16px", abc_note.get_theme_font_size("font_size") == 16, str(abc_note.get_theme_font_size("font_size")))
+	_chk("ABCNote 18px（改版放大）", abc_note.get_theme_font_size("font_size") == 18, str(abc_note.get_theme_font_size("font_size")))
 	# ---- 场景面板数值列（调 set_live 生成一行再查） ----
 	var panel = _main.get_node("UI/ScenePanel")
 	panel.call("set_live", [["储能 SOC", "56% · 215 kWh"]], [])
@@ -964,7 +968,7 @@ func _process(_delta: float) -> bool:
 	var row = live_box.get_child(0)
 	var vlab := row.get_child(1) as Label
 	_chk("面板数值列深色 #1e293b", _col(_label_color(vlab)) == "#1e293b", _col(_label_color(vlab)))
-	_chk("面板数值列 16px", vlab.get_theme_font_size("font_size") == 16, str(vlab.get_theme_font_size("font_size")))
+	_chk("面板数值列 18px（改版放大）", vlab.get_theme_font_size("font_size") == 18, str(vlab.get_theme_font_size("font_size")))
 	# ---- 3D labels: large font + small pixel_size (fixed_size = as if 1m away) ----
 	# screen px = font_size * pixel_size * vp_h / (2*tan(fov/2)); 64 * 0.0003615
 	# ~= 16px at 720p/55deg. Old 16 * 0.012 rendered ~133px with a ~33px outline.
@@ -1014,6 +1018,25 @@ func _process(_delta: float) -> bool:
 		_chk("本研究 保供 4.40h 达标（绿）", study_bk.text.find("4.40h") >= 0 and _col(_label_color(study_bk)) == "#047857", study_bk.text + " " + _col(_label_color(study_bk)))
 		var study_name := cells[14] as Label
 		_chk("本研究行名绿色 #047857（bold 不覆盖）", _col(_label_color(study_name)) == "#047857", _col(_label_color(study_name)))
+		# ---- 对照表模糊化（1129 改版：kWh/元/kg/kW 到十位，底层 JSON 保持精确）----
+		var base_grid := cells[8] as Label
+		var base_cost := cells[9] as Label
+		var base_co2 := cells[10] as Label
+		var base_peak := cells[11] as Label
+		var study_grid := cells[15] as Label
+		var study_cost := cells[16] as Label
+		var study_co2 := cells[17] as Label
+		var study_peak := cells[18] as Label
+		_chk("对照表外购模糊到十位（2,870 / 2,780）", base_grid.text == "2,870" and study_grid.text == "2,780", base_grid.text + " / " + study_grid.text)
+		_chk("对照表电费模糊到十位（1,330 / 1,280）", base_cost.text == "1,330" and study_cost.text == "1,280", base_cost.text + " / " + study_cost.text)
+		_chk("对照表碳模糊到十位（1,670 / 1,620）", base_co2.text == "1,670" and study_co2.text == "1,620", base_co2.text + " / " + study_co2.text)
+		_chk("对照表峰值模糊到十位（340 / 280）", base_peak.text == "340" and study_peak.text == "280", base_peak.text + " / " + study_peak.text)
+		_chk("注释模糊到十位（90 kWh / 50 元 / 12.8 吨）", abc_note.text.find("90 kWh") >= 0 and abc_note.text.find("50 元") >= 0 and abc_note.text.find("12.8 吨") >= 0, abc_note.text)
+		_chk("注释无精确旧数（51.14 / 1618.92）", abc_note.text.find("51.14") < 0 and abc_note.text.find("1618.92") < 0, abc_note.text)
+		# ---- strategies.json 数字口径（1129 第三轮包）----
+		_chk("本研究碳排 1618.93（1129 包，旧 1618.92）", absf(float(_main.strat_data["strategies"]["study"]["co2_kg_day"]) - 1618.93) < 0.001, str(_main.strat_data["strategies"]["study"]["co2_kg_day"]))
+		_chk("日减碳 -51.13（1129 包，旧 -51.14）", absf(float(_main.strat_data["delta_vs_base"]["co2_kg_day"]) + 51.13) < 0.001, str(_main.strat_data["delta_vs_base"]["co2_kg_day"]))
+		_chk("年减碳 12.8 吨（1129 包，旧 13 吨）", absf(float(_main.strat_data["annual"]["save_co2_t"]) - 12.8) < 0.01, str(_main.strat_data["annual"]["save_co2_t"]))
 	# ---- 图表舒适带绿（源码级：只查“24–28℃ 舒适带”那行文字色；SOC 线/图例色块用 #059669 是合法的，
 	#      它们不是文字，B 报告也认可“色块 + 深色字”模式） ----
 	var charts_src := FileAccess.get_file_as_string("res://scripts/charts.gd")
@@ -1043,12 +1066,12 @@ func _process(_delta: float) -> bool:
 	_chk("390px 场景按钮字 13px", scene_btn.get_theme_font_size("font_size") == 13, str(scene_btn.get_theme_font_size("font_size")))
 	var abc_panel := _main.get_node("UI/ABCPanel") as PanelContainer
 	_chk("390px ABC 面板满宽", abc_panel.offset_left == -366.0, str(abc_panel.offset_left))
-	_chk("390px ABC 表格字 14px", (grid.get_child(0) as Label).get_theme_font_size("font_size") == 14, str((grid.get_child(0) as Label).get_theme_font_size("font_size")))
+	_chk("390px ABC 表格字 16px（改版放大，窄屏降一档）", (grid.get_child(0) as Label).get_theme_font_size("font_size") == 16, str((grid.get_child(0) as Label).get_theme_font_size("font_size")))
 	ui.call("_apply_narrow_layout", 1280.0)
 	_chk("1280px 恢复：模式芯片可见", mode_chip.visible, str(mode_chip.visible))
 	_chk("1280px 恢复：滑杆可见", tslider.visible, str(tslider.visible))
 	_chk("1280px 恢复：场景按钮字 16px", scene_btn.get_theme_font_size("font_size") == 16, str(scene_btn.get_theme_font_size("font_size")))
-	_chk("1280px 恢复：ABC 面板 548px", abc_panel.offset_left == -560.0, str(abc_panel.offset_left))
+	_chk("1280px 恢复：ABC 面板 680px（改版加宽）", abc_panel.offset_left == -692.0, str(abc_panel.offset_left))
 	# ---- ABC/场景面板重叠（两者同开时场景面板下移） ----
 	var sp_panel := _main.get_node("UI/ScenePanel") as PanelContainer
 	abc_panel.visible = true
@@ -1223,20 +1246,59 @@ func _process(_delta: float) -> bool:
 	chg.call("update_frame", 10.0, 12.0, 0.0, 1.0)
 	_chk("晴天 12:00 V2G 弧线流光点显示（雨天对照的阳性对照）", (chg.arc_dots[0] as MeshInstance3D).visible, str((chg.arc_dots[0] as MeshInstance3D).visible))
 	_chk("晴天 12:00 V2G 弧线基线显示", (chg.arc_segs[0] as MeshInstance3D).visible, str((chg.arc_segs[0] as MeshInstance3D).visible))
-	# ---- 覆盖补拍：储能放电时段流光点（验收缺口 3）----
-	# 仿真：12:00 待机 batt=0（柜面无流光点，旧截图即此态）；08:00 峰段放电
-	# batt=+100kW（放电窗口 08:00–08:30，SOC 0.90→0.5561 触保留线停；两段电价
-	# 下峰段 08:00 即开始，旧三段价的 10:00 窗口已前移）；
-	# 23:00 谷段充电 −80kW 是夜里，不适合截图。故近拍取 hour=8 放电态。
+	# ---- 覆盖补拍：储能充放电时段流光点（1129 改版重写）----
+	# 报告规则（1129 第三轮包 + 96 点 CSV）：初始 SOC 即保留线 0.5561，
+	# 不谷充，充电只用午间光伏富余（CSV：充电 11:45–12:45），
+	# 放电须等到当日出现过光伏富余充电之后、只在峰段（CSV：放电 18:00–20:30）。
+	# 引擎实测（晴天，load_pk 338）：充电 08:00–09:25（光伏富余起）、
+	# 放电 17:25–18:25（傍晚峰段）；08:00 在充电（batt≈−6，不放电）、
+	# 12:00 满电待机（SOC 1.0）、18:00 放电 +100kW。旧版 08:00–08:30
+	# 放电窗口（SOC 0.90→0.5561）与谷段充电 −80kW 均已废弃。
 	var _batt8: float = float((_main.sim.state_at(8.0) as Dictionary)["batt"])
 	var _batt12: float = float((_main.sim.state_at(12.0) as Dictionary)["batt"])
-	_chk("08:00 储能放电 batt=+100kW（流光点近拍时刻）", _batt8 > 1.0, str(_batt8))
-	_chk("12:00 储能待机 batt=0（旧截图柜面无流光点的原因）", absf(_batt12) <= 1.0, str(_batt12))
+	var _batt18: float = float((_main.sim.state_at(18.0) as Dictionary)["batt"])
+	_chk("08:00 储能不放电（上午峰段：放电须等光伏富余充电后，batt≤0）", _batt8 <= 1.0, str(_batt8))
+	_chk("12:00 储能满电待机 batt=0（SOC 100%，午间富余已充满）", absf(_batt12) <= 1.0, str(_batt12))
+	_chk("18:00 储能放电 batt=+100kW（傍晚峰段，流光点近拍时刻）", _batt18 > 1.0, str(_batt18))
 	if sto != null:
-		sto.call("update_frame", _batt8, 5.0, 0.016)
+		sto.call("update_frame", _batt18, 5.0, 0.016)
 		_chk("放电时流光点可见（贴柜面）", (sto.flow_dots[0] as MeshInstance3D).visible, str((sto.flow_dots[0] as MeshInstance3D).visible))
 		sto.call("update_frame", _batt12, 5.0, 0.016)
-		_chk("待机时流光点隐藏", not (sto.flow_dots[0] as MeshInstance3D).visible, str((sto.flow_dots[0] as MeshInstance3D).visible))
+		_chk("满电待机时流光点隐藏（12:00，batt=0，既不充也不放）", not (sto.flow_dots[0] as MeshInstance3D).visible, str((sto.flow_dots[0] as MeshInstance3D).visible))
+	# ---- 仿真规则（1129 改版：初始 SOC / 谷充 / 碳因子 / SOC 区间）----
+	var _plan: Dictionary = _main.sim.plan
+	var _soc_a: Array = _plan["soc"]
+	var _batt_a: Array = _plan["batt"]
+	var _grid_a: Array = _plan["grid"]
+	_chk("初始 SOC 0.5561（保留线，旧 0.90 已废弃）", absf(float(_soc_a[0]) - 0.5561) < 0.001, str(_soc_a[0]))
+	var _soc_lo := 1.0
+	var _soc_hi := 0.0
+	for _s in _soc_a:
+		_soc_lo = minf(_soc_lo, float(_s))
+		_soc_hi = maxf(_soc_hi, float(_s))
+	_chk("SOC 区间 0.5561–1.0（旧 0.10–0.95 已废弃）", _soc_lo >= 0.5561 - 0.001 and _soc_hi <= 1.0 + 0.001, str(_soc_lo) + " / " + str(_soc_hi))
+	var _valley_chg := false
+	for _i in range(96):
+		var _h: float = float(_i) * 0.25
+		if (_h >= 21.0 or _h < 8.0) and float(_batt_a[_i]) < -0.01:
+			_valley_chg = true
+	_chk("谷段无充电（不谷充，旧谷段充电分支已删）", not _valley_chg, "")
+	var _first_ch := -1
+	var _first_dis := -1
+	for _i in range(96):
+		if _first_ch < 0 and float(_batt_a[_i]) < -0.01:
+			_first_ch = _i
+		if _first_dis < 0 and float(_batt_a[_i]) > 0.01:
+			_first_dis = _i
+	_chk("放电只在光伏富余充电之后（首放电晚于首充电）", _first_ch >= 0 and _first_dis > _first_ch, str(_first_ch) + " / " + str(_first_dis))
+	var _grid_tot := 0.0
+	for _g in _grid_a:
+		_grid_tot += float(_g) * 0.25
+	_chk("碳排按年均因子 0.5827 折算（不用逐时碳因子累积）", absf(float(_plan["co2"]) - _grid_tot * 0.5827) < 0.01, str(_plan["co2"]) + " vs " + str(_grid_tot * 0.5827))
+	# ---- 过场遮罩（1129 改版：TransitionVeil 常驻 alpha 0、不挡点击）----
+	var _veil := _main.get_node("UI/TransitionVeil") as ColorRect
+	_chk("过场遮罩在场、初始透明", _veil != null and absf(_veil.color.a) < 0.001, str(_veil.color.a) if _veil != null else "null")
+	_chk("过场遮罩不挡点击（mouse_filter 忽略）", _veil != null and _veil.mouse_filter == Control.MOUSE_FILTER_IGNORE, str(_veil.mouse_filter) if _veil != null else "null")
 	# ---- V2G 弧线场景门控（run 45232401156 的 02-storage 斜穿细线）----
 	# 那束橙色细线 + 黄球不是阳光光尘：阳光光尘在 pv_detail 里、储能场景
 	# pv_detail.visible=false，且光尘是 GPUParticles3D 粒子（01-pv 的阳光粒子）；
