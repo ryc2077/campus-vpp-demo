@@ -85,13 +85,14 @@ func _build_ground() -> void:
 	add_child(ground)
 	_proc_overview_nodes.append(ground)
 	# 中央广场（浅灰）
-	_proc_overview_nodes.append(_box(self, Vector3(-6, 0.03, -4), Vector3(150, 0.06, 26), _mat(Color("#d7dee3"))))
+	_proc_overview_nodes.append(_box(self, Vector3(0, 0.03, 55), Vector3(88, 0.06, 36), _mat(Color("#d7dee3"))))
 
 func _build_roads() -> void:
 	var road_mat := _mat(DataLoader.color_from_hex(campus["ground"]["road_color"]))
-	_proc_overview_nodes.append(_box(self, Vector3(0, 0.05, 42), Vector3(10, 0.1, 110), road_mat)) # 南北主路
-	_proc_overview_nodes.append(_box(self, Vector3(2, 0.05, -44), Vector3(200, 0.1, 7), road_mat)) # 东西主路
-	_proc_overview_nodes.append(_box(self, Vector3(0, 0.05, 116), Vector3(340, 0.1, 26), road_mat)) # 南门外道路
+	_proc_overview_nodes.append(_box(self, Vector3(-165, 0.05, -29), Vector3(10, 0.1, 222), road_mat)) # 西路（x=-165，z -140..82）
+	_proc_overview_nodes.append(_box(self, Vector3(165, 0.05, -29), Vector3(10, 0.1, 222), road_mat)) # 东路（x=165，z -140..82）
+	_proc_overview_nodes.append(_box(self, Vector3(0, 0.05, -140), Vector3(340, 0.1, 10), road_mat)) # 北路（z=-140）
+	_proc_overview_nodes.append(_box(self, Vector3(0, 0.05, 82), Vector3(340, 0.1, 10), road_mat)) # 南路（z=82）
 
 func _build_building(b: Dictionary) -> void:
 	var pos: Array = b["pos"]
@@ -226,7 +227,7 @@ func _build_storage() -> void:
 	var roof := _box(storage_group, Vector3(0, 4.95, 0), Vector3(9.2, 0.35, 4.6), roof_mat)
 	storage_shell.append(roof)
 	# 内部电池簇：3 组机架 + SOC 条
-	# SOC 条单独成组（与 storage_group 同原点 (64,0,-30)）：storage.glb 加载成功时
+	# SOC 条单独成组（与 storage_group 同原点 (108,0,38)）：storage.glb 加载成功时
 	# storage_group 整体隐藏，条子留在组外才可见。条子位置按 GLB 实测对齐
 	# （storage.glb）：3 台电池柜局部中心 X −2.4/−0.8/0.8、柜顶 2.55、前脸 Z 0.5；
 	# 填充条宽 1.1（柜宽 1.3，左右各留 0.1）、中心 Z 0.65（厚 0.15，背面 0.575，
@@ -331,9 +332,12 @@ func _build_transformer() -> void:
 		j += 1
 
 func _build_trees() -> void:
+	# v6h 新布局点位：沿校园外围（北/西/东/南四边，路外侧）+ 池塘边 1 棵，
+	# 均避开四条路（x=±165、z=-140/82）与全部楼体、操场、池塘水面。
 	var spots: Array = [
-		[-90, -74], [-40, -74], [30, -74], [80, -74], [-110, 20], [109, 0], [-40, 26], [90, 26],
-		[-100, -20], [100, -50], [-30, 90], [60, 90], [-95, 60], [110, 70],
+		[-195, -195], [-100, -195], [0, -195], [100, -195], [195, -195],
+		[-195, -60], [-195, 40], [-195, 130], [195, -60], [195, 30], [195, 130],
+		[-80, 130], [80, 130], [104, 72],
 	]
 	for s in spots:
 		var t := Node3D.new()
@@ -353,14 +357,14 @@ func _build_trees() -> void:
 
 func _build_flag_and_gate() -> void:
 	# 旗杆 + 旗（广场中央）
-	_cyl(self, Vector3(-6, 6.0, 8), 0.12, 0.15, 12.0, _mat(Color("#c8d2dc"), 0.4, 0.6), 10)
-	var flag := _box(self, Vector3(-4.4, 10.6, 8), Vector3(3.0, 1.8, 0.08), _mat(Color("#de2910")))
+	_cyl(self, Vector3(0, 6.0, 55), 0.12, 0.15, 12.0, _mat(Color("#c8d2dc"), 0.4, 0.6), 10)
+	var flag := _box(self, Vector3(1.6, 10.6, 55), Vector3(3.0, 1.8, 0.08), _mat(Color("#de2910")))
 	flag.name = "flag"
 	_proc_overview_nodes.append(flag)
 	# 南门：门柱 + 横梁（校门原位置，近景组常驻）
 	var gate := Node3D.new()
 	gate.name = "gateGroup"
-	gate.position = Vector3(0, 0, 98)
+	gate.position = Vector3(0, 0, 71)
 	add_child(gate)
 	_proc_overview_nodes.append(gate)
 	_box(gate, Vector3(-7, 3.0, 0), Vector3(1.2, 6.0, 1.2), _mat(Color("#17557f")))
@@ -465,7 +469,7 @@ func set_night_windows(night_f: float) -> void:
 ## 场景 GLB 接线（BLENDER_MODELS.md §7）：全局坐标场景一律挂 Campus 原点，
 ## 不移位置、不旋转；加载成功就隐藏对应的程序化模型（不要双份），
 ## 失败则保留程序化作回退（GlbLoader 已打印警告）。
-## 户外变压器组 [74,-30] 无 Blender 件（§6 缺口），始终保留程序化。
+## 户外变压器组 [140,38] 无 Blender 件（§6 缺口），始终保留程序化。
 func _load_scene_glbs() -> void:
 	# 总览：地面/道路/操场/池塘/树/旗门 + 全部宿主楼体（含配电房外壳）
 	if GlbLoader.attach(self, "overview", "OverviewGLB") != null:
@@ -474,8 +478,15 @@ func _load_scene_glbs() -> void:
 			n.visible = false
 		for id in hosts.keys():
 			set_host_visible(id, false)
-	# 储能站（全局坐标，Blender 中心 (64,30)；含拼装补的半透明壳体）
-	var st_glb := GlbLoader.attach(self, "storage", "StorageGLB")
+		for arr in pv_arrays.values():
+			(arr as Node3D).visible = false # 光伏板已由导出线做到 overview-v6h.glb 里，不留程序化阵列重叠
+	# 储能站（旧全局坐标，Blender 中心 (64,30)；新位 (108,38)：经 (44,0,68)
+	# 偏移节点平移 +44/+68；含拼装补的半透明壳体）
+	var st_offset := Node3D.new()
+	st_offset.name = "StorageGLBOffset"
+	st_offset.position = Vector3(44, 0, 68)
+	add_child(st_offset)
+	var st_glb := GlbLoader.attach(st_offset, "storage", "StorageGLB")
 	if st_glb != null and storage_group != null:
 		storage_group.visible = false
 		storage_glb_active = true
@@ -483,10 +494,8 @@ func _load_scene_glbs() -> void:
 	else:
 		# GLB 回退：SOC 条移回程序化机架位置，否则条子会悬在机架前方空中。
 		_move_soc_bars_to_proc()
-	# 光伏屋顶（全局坐标，A/B/实验楼屋顶机位）
-	if GlbLoader.attach(self, "pv", "PvGLB") != null:
-		for arr in pv_arrays.values():
-			(arr as Node3D).visible = false
+	# 光伏屋顶不再单独加载 pv.glb：光伏板已由导出线做到 overview-v6h.glb 里；
+	# 程序化阵列在 overview.glb 成功时已随上文隐藏，失败时留作回退。
 	# 充电区（全局坐标，Blender 中心 (44,-76)）
 	var ch_glb := GlbLoader.attach(self, "charge", "ChargeGLB")
 	if ch_glb != null and charge_group != null:

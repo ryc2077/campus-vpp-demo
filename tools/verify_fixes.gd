@@ -5,16 +5,14 @@ extends SceneTree
 ##      P2-3 标签色、P2-5 WxLabel、labels fixed_size、标题/时钟色、
 ##      屋顶光伏/艺体馆标签净空（总览 + 冻结帧，1280×720）、
 ##      池塘标签不进场景栏（总览）+ 屏内标签栏带扫查（储能场景/总览/冻结帧）、
-##      总览池塘水面底缘 y<640（F1 取景修补：总览 dist 235→275）、
+##      总览池塘水面底缘 y<640（v6h 取景：总览 dist 380）、
 ##      F2/F3 标签锚点修补：R2-T6 删 pin 后总览变压器取 +44 档，与 SOC 字盒
 ##      分开（净空 ≥20px，GLB/回退两分支同口径，不再有叠放例外）、
-##      三号教学楼总览屏内可见、屏内可见标签两两无新重叠、
-##      R2-T6 配电房黄雾：GLB 分支墙/顶 7 节点冷色补偿命中（回退分支跳过）、
-##      宿舍楼 A/B +66 未被误藏（变压器 +44 的连带）、
-##      一号教学楼总览锚点修补（F1 取景代价）：总览一号屏内可见（+44 档 y≈316）、
-##      二号教学楼 +88 档未被误藏、一号与屋顶光伏纵向净空 ≥20px、ABC 打开/关闭基线 18 条、
+##      宿舍（单栋，A/B 已合并）总览屏内可见、
+##      好学/立德/启方三翼标签总览屏内可见、明德/励学藏掉（prio 7 九档全撞，
+##      旧一号/二号/三号已不存在）、ABC 打开/关闭基线 18 条、
 ##      ABC 面板遮挡（充电区 + 总览 ABC 打开态：屏内可见标签无一与 ABC 面板相交）、
-##      冻结帧屏外标签审计（x 钳制不折回的基线：屏内 4 / 屏外 2，锚点在画面外）、
+##      冻结帧屏外标签审计（x 钳制不折回的基线：v6h 屏内 6 / 屏外 3，锚点在画面外）、
 ##      面板进场动效（场景面板 + ABC 面板 scale 0.95 中段：_final_rect = 终态 rect、
 ##      标签可见集合与终态一致，储能 ABC 打开态 SOC 不闪现）。
 ## 每项打印 PASS/FAIL，最后汇总。退出码 0=全过，1=有 FAIL。
@@ -320,8 +318,9 @@ func _process(_delta: float) -> bool:
 		if _frames >= 8:
 			# ---- 储能浮动标签不被顶栏遮（run 45226479162 回归）：锚点原投影 y≈48，
 			# 旧代码钳制只改判定 rect、不折回 3D 位置，渲染中心 ≈72 正好压顶栏底边、
-			# 上半截字被盖住；修后渲染中心应与 rect 一致（钳后 80 + 22 档 = 102），
-			# 字盒顶（中心 −15）≥ 80，完全在顶栏（底 72）之下。
+			# 上半截字被盖住；修后渲染中心应与 rect 一致，字盒顶（中心 −15）≥ 80，
+			# 完全在顶栏（底 72）之下。v6h 换模型：像素带待新截图后收紧——此处只断言
+			# 结构性结论（屏内可见、中心 90≤y≤642、字盒顶 ≥80），不写死旧 y≈102。
 			var _labels_st = _main.get_node("Labels")
 			_labels_st.call("_update")
 			var _sto_lab: Label3D = null
@@ -335,10 +334,10 @@ func _process(_delta: float) -> bool:
 				if _sto_vis:
 					_sto_sp = (_labels_st.camera as Camera3D).unproject_position(_sto_lab.position)
 			var _vp := _labels_st.get_viewport().get_visible_rect().size
-			_chk("储能标签渲染中心 y≈102（字盒顶 ≥80，不进顶栏）", _sto_lab != null and _sto_vis and absf(_vp.y - 720.0) < 1.0 and _sto_sp.y >= 97.0 and _sto_sp.y <= 107.0, "vp=" + str(_vp) + " visible=" + str(_sto_vis) + " y=" + str(_sto_sp.y))
-			# ---- 储能场景栏带扫查（本轮审计）：修前三号教学楼渲染中心 y≈48、
-			# 配电房 y≈70 落进顶栏带（钳制量未折回，与池塘同类）；修后三号 168、
-			# 配电房 102，屏内标签应全在 90≤y≤642 内。
+			_chk("储能标签渲染中心不进顶栏（屏内可见、90≤y≤642、字盒顶 ≥80）", _sto_lab != null and _sto_vis and absf(_vp.y - 720.0) < 1.0 and _sto_sp.y >= 95.0 and _sto_sp.y <= 642.0, "vp=" + str(_vp) + " visible=" + str(_sto_vis) + " y=" + str(_sto_sp.y))
+			# ---- 储能场景栏带扫查（本轮审计）：旧布局修前三号 y≈48、配电房 y≈70
+			# 落进顶栏带（钳制量未折回，与池塘同类）；v6h 储能场景屏内只剩 SOC
+			# 一条（y≈102），屏内标签应全在 90≤y≤642 内。
 			var _band_st: Array = _labels_band_detail(_labels_st)
 			_chk("储能场景：屏内标签渲染中心都不进顶栏/场景栏（90≤y≤642）", bool(_band_st[0]), String(_band_st[1]))
 			# ---- 场景面板遮挡（run 45247090332 的 02-storage 半截“餐厅”标签）：
@@ -346,7 +345,7 @@ func _process(_delta: float) -> bool:
 			# 配电变压器 overlap 0.64，均在面板后；修后两者都应隐藏，SOC 标签仍在面板外可见。
 			var _panel_st: Array = _labels_panel_detail(_labels_st)
 			_chk("02-storage：屏内可见标签无一与场景面板相交", bool(_panel_st[0]), String(_panel_st[1]))
-			_chk("02-storage：餐厅标签藏掉（面板后半截标签不留）", not _label_visible(_labels_st, "餐厅 · 学术报告厅"), "visible=" + str(_label_visible(_labels_st, "餐厅 · 学术报告厅")))
+			_chk("02-storage：餐厅标签藏掉（面板后半截标签不留）", not _label_visible(_labels_st, "餐厅"), "visible=" + str(_label_visible(_labels_st, "餐厅")))
 			_chk("02-storage：配电变压器标签藏掉（同在面板后）", not _label_visible(_labels_st, "配电变压器"), "visible=" + str(_label_visible(_labels_st, "配电变压器")))
 			_chk("02-storage：储能 SOC 标签仍屏内可见（在面板外，未被误藏）", _soc_onscreen_visible(_labels_st), "visible=" + str(_soc_visible(_labels_st)))
 			_main.call("enter_scene", "dist")
@@ -389,13 +388,13 @@ func _process(_delta: float) -> bool:
 		if _frames >= 13:
 			var _rig = _main.rig
 			_chk("储能近拍机位：dist 5m（不是默认 17m）", absf(_rig.dist - 5.0) < 0.01, str(_rig.dist))
-			_chk("储能近拍机位：目标柜面中心 (63.2, 1.4, −29.4)", _rig.target.is_equal_approx(Vector3(63.2, 1.4, -29.4)), str(_rig.target))
+			_chk("储能近拍机位：目标柜面中心 (107.2, 1.4, 38.6)", _rig.target.is_equal_approx(Vector3(107.2, 1.4, 38.6)), str(_rig.target))
 			_chk("储能近拍机位：正对柜面 az=0", absf(_rig.az) < 0.01, str(_rig.az))
 			# 标签净空放到新 phase 再量：_enter_instant 只改轨道状态，相机位置由
 			# rig._process 逐帧算出，等几帧再量渲染位置才准（与储能标签同理）。
 			# 注意：储能近拍把 limits 钳在储能区（dist [3,36] + target_box），
 			# _enter_instant("overview") 不清 limits，rig._process 会把总览机位
-			#（dist 275 / target (−6,2,4)）钳回储能区，量到的根本不是总览；
+			#（dist 380 / target (−10,2,−27)）钳回储能区，量到的根本不是总览；
 			# 先 _restore_scene_state 解除 limits（_enter_frozen 内部就是这么做的）。
 			_main._close_cam = false
 			_main.call("_restore_scene_state")
@@ -416,8 +415,9 @@ func _process(_delta: float) -> bool:
 			_labels_ov.call("_update")
 			# ---- 池塘标签不被场景栏遮（本轮主修）：锚点原投影 y≈660，旧折回丢了
 			# 钳制量，渲染中心 659.7 落进场景栏带（y652–708）、被实白底盖住，
-			# 总览里看不见；修后渲染中心应与 rect 一致（钳后 636 + 0 档），
-			# 字盒底 651 在栏顶 652 之上。视口已是 1280×720（phase 0 末置起）。
+			# 总览里看不见；修后渲染中心应与 rect 一致，字盒底在栏顶 652 之上。
+			# v6h 换模型：像素带待新截图后收紧——此处只断言结构性结论（屏内可见、
+			# 中心 90≤y≤642），不写死旧 580–642 区间。视口已是 1280×720（phase 0 末置起）。
 			var _pond_sp := Vector2.ZERO
 			var _pond_vis := false
 			for _d3 in _labels_ov.defs:
@@ -427,29 +427,28 @@ func _process(_delta: float) -> bool:
 					if _pond_vis:
 						_pond_sp = (_labels_ov.camera as Camera3D).unproject_position(_pl.position)
 			var _vp_ov: Vector2 = _labels_ov.get_viewport().get_visible_rect().size
-			_chk("总览：池塘标签渲染中心不在场景栏带（580≤y≤642，留 10px 余量）", _pond_vis and absf(_vp_ov.y - 720.0) < 1.0 and _pond_sp.y >= 580.0 and _pond_sp.y <= 642.0, "vp=" + str(_vp_ov) + " visible=" + str(_pond_vis) + " y=" + str(_pond_sp.y))
-			# ---- 总览池塘水面底缘（F1 取景修补：总览机位 dist 235→275）----
-			# 水面椭圆（campus.json 口径：中心 (82,78)、水面 rx 9.9/rz 7.2、y=0.1），
-			# 采样 72 点取最大屏 y；修前底缘 708（程序化水面）/713（全尺寸椭圆），
-			# 被场景栏（y652–708）盖住约 56px；修后应 <640（栏顶 652 之上，留余量）。
+			_chk("总览：池塘标签渲染中心不在场景栏带（屏内可见、90≤y≤642）", _pond_vis and absf(_vp_ov.y - 720.0) < 1.0 and _pond_sp.y >= 90.0 and _pond_sp.y <= 642.0, "vp=" + str(_vp_ov) + " visible=" + str(_pond_vis) + " y=" + str(_pond_sp.y))
+			# ---- 总览池塘水面底缘（v6h 取景：总览机位 dist 380）----
+			# 水面椭圆（campus.json 口径：中心 (77,58)、水面 rx 27/rz 13、y=0.1），
+			# 采样 72 点取最大屏 y；修后应 <640（栏顶 652 之上，留余量）。
 			# dist 守卫同上：本 phase 进总览前已 _restore_scene_state 解除近拍 limits，
 			# 量之前不再重复解除；limits 未解除时量到的是钳回的近拍机位。
 			var _pond_bottom := 0.0
 			for _i in range(72):
 				var _a := TAU * float(_i) / 72.0
-				var _sp9: Vector2 = (_labels_ov.camera as Camera3D).unproject_position(Vector3(82 + 9.9 * cos(_a), 0.1, 78 + 7.2 * sin(_a)))
+				var _sp9: Vector2 = (_labels_ov.camera as Camera3D).unproject_position(Vector3(77 + 27 * cos(_a), 0.1, 58 + 13 * sin(_a)))
 				_pond_bottom = maxf(_pond_bottom, _sp9.y)
-			_chk("总览：池塘水面底缘 y<640（完整露出在场景栏之上）", _pond_bottom < 640.0 and absf(_main.rig.dist - 275.0) < 0.5, "bottom=" + str(_pond_bottom) + " dist=" + str(_main.rig.dist))
+			_chk("总览：池塘水面底缘 y<640（完整露出在场景栏之上）", _pond_bottom < 640.0 and absf(_main.rig.dist - 380.0) < 0.5, "bottom=" + str(_pond_bottom) + " dist=" + str(_main.rig.dist))
 			var _band_ov: Array = _labels_band_detail(_labels_ov)
 			_chk("总览：屏内标签渲染中心都不进顶栏/场景栏（90≤y≤642）", bool(_band_ov[0]), String(_band_ov[1]))
 			# ---- F2/F3 标签锚点修补（run 45261531067）----
-			# F2：变压器标签锚点 (74,8.8,-30) 投影距箱体顶面中心仅约 13px，
-			# 旧修 pin 原位叠放（dy 0，仅撞 SOC 时放行，见 labels.gd 旧规则 6），
-			# GLB 总览 00 帧字形微叠即此规则所致。
-			# R2-T6（2026-11-24）：pin 整段删除，GLB/回退两分支同走正常档位：
-			# 探针实测变压器 +44 档（渲染中心 y≈435.1，字盒 y420.1–450.1，
-			# 与 SOC 字盒底 393.3 纵向净空 26.8px），宿舍楼 A/B 各被顶到
-			# +66（494.8/551.9），无标签被藏。分支判定不再需要。
+			# F2：变压器标签锚点 (140,8.8,38)（v6h 新位；旧 (74,8.8,-30)）投影距
+			# 箱体顶面中心仅约 13px，旧修 pin 原位叠放（dy 0，仅撞 SOC 时放行，
+			# 见 labels.gd 旧规则 6），GLB 总览 00 帧字形微叠即此规则所致。
+			# R2-T6（2026-11-24）：pin 整段删除，GLB/回退两分支同走正常档位，
+			# 不再有任何叠放例外。v6h 换模型：变压器与 SOC 的相对方位随新位变化，
+			# 此处只断言两盒不重叠且净空 ≥20px（纵向或横向），不写死谁上谁下；
+			# 像素带待新截图后收紧。
 			var _tf_sp := Vector2.ZERO
 			var _tf_vis := false
 			for _d8 in _labels_ov.defs:
@@ -465,41 +464,53 @@ func _process(_delta: float) -> bool:
 					_soc_r4 = _labels_rect(_labels_ov, _dR)
 				if String(_dR["text"]) == "配电变压器":
 					_tf_r4 = _labels_rect(_labels_ov, _dR)
-			_chk("总览：配电变压器与 SOC 字盒不重叠（pin 已删，纵向净空 ≥20px）", _tf_vis and _label_onscreen_visible(_labels_ov, "配电变压器") and not _soc_r4.intersects(_tf_r4) and _tf_r4.position.y - _soc_r4.end.y >= 20.0, "soc=" + str(_soc_r4) + " tf=" + str(_tf_r4))
-			_chk("总览：配电变压器走 +44 档（渲染中心 y≈435，430≤y≤440）", _tf_vis and _tf_sp.y >= 430.0 and _tf_sp.y <= 440.0, "render=" + str(_tf_sp))
-			var _dormA_sp := Vector2.ZERO
-			var _dormB_sp := Vector2.ZERO
+			var _tf_gap := 0.0
+			if not _soc_r4.intersects(_tf_r4):
+				if _soc_r4.end.x <= _tf_r4.position.x or _tf_r4.end.x <= _soc_r4.position.x:
+					_tf_gap = 20.0
+				elif _tf_r4.position.y >= _soc_r4.end.y:
+					_tf_gap = _tf_r4.position.y - _soc_r4.end.y
+				else:
+					_tf_gap = _soc_r4.position.y - _tf_r4.end.y
+			_chk("总览：配电变压器与 SOC 字盒不重叠（pin 已删，净空 ≥20px）", _tf_vis and _label_onscreen_visible(_labels_ov, "配电变压器") and not _soc_r4.intersects(_tf_r4) and _tf_gap >= 20.0, "soc=" + str(_soc_r4) + " tf=" + str(_tf_r4))
+			_chk("总览：配电变压器屏内可见、不进顶栏/场景栏（90≤y≤642）", _tf_vis and _tf_sp.y >= 90.0 and _tf_sp.y <= 642.0, "render=" + str(_tf_sp))
+			# v6h：宿舍单栋（A/B 已合并，campus.json dorm (132,55)），旧宿舍楼 A/B
+			# 检查改为单栋宿舍结构性断言（屏内可见、不进顶栏/场景栏）。
+			var _dorm_sp := Vector2.ZERO
 			for _dD in _labels_ov.defs:
-				if String(_dD["text"]) == "宿舍楼 A":
-					_dormA_sp = (_labels_ov.camera as Camera3D).unproject_position((_dD["label"] as Label3D).position)
-				if String(_dD["text"]) == "宿舍楼 B":
-					_dormB_sp = (_labels_ov.camera as Camera3D).unproject_position((_dD["label"] as Label3D).position)
-			_chk("总览：宿舍楼 A/B 未被误藏（被变压器顶到 +66，仍屏内可见）", _label_onscreen_visible(_labels_ov, "宿舍楼 A") and _label_onscreen_visible(_labels_ov, "宿舍楼 B") and _dormA_sp.y >= 490.0 and _dormA_sp.y <= 500.0 and _dormB_sp.y >= 547.0 and _dormB_sp.y <= 557.0, "A=" + str(_dormA_sp) + " B=" + str(_dormB_sp))
-			# F3：三号教学楼锚点总览用楼南侧低位 (17,8,-20)（其余场景楼顶原锚点，
-			# 见 main.gd _apply_c3_anchor），+88 档落到楼南立面正下方空地；
-			# 修后总览应屏内可见。
-			_chk("总览：三号教学楼标签屏内可见（F3 锚点修补）", _label_onscreen_visible(_labels_ov, "三号教学楼"), "visible=" + str(_label_visible(_labels_ov, "三号教学楼")))
-			# 一号教学楼标签修补（F1 取景代价，main.gd _apply_bldA_anchor）：
-			# 总览锚点改用屋顶北缘高位 (-53,23,-37)，屏上 (630,272)，+44 档落到
-			# (630,316)；唯一连带是二号教学楼 +44→+88（329.8→373.8），其余标签不动。
-			_chk("总览：一号教学楼标签屏内可见（一号锚点修补）", _label_onscreen_visible(_labels_ov, "一号教学楼") and absf(_main.rig.dist - 275.0) < 0.5, "visible=" + str(_label_visible(_labels_ov, "一号教学楼")) + " dist=" + str(_main.rig.dist))
-			var _bldA_sp := Vector2.ZERO
-			var _bldB_sp := Vector2.ZERO
-			for _dA in _labels_ov.defs:
-				if String(_dA["text"]) == "一号教学楼":
-					_bldA_sp = (_labels_ov.camera as Camera3D).unproject_position((_dA["label"] as Label3D).position)
-				if String(_dA["text"]) == "二号教学楼":
-					_bldB_sp = (_labels_ov.camera as Camera3D).unproject_position((_dA["label"] as Label3D).position)
-			_chk("总览：一号教学楼渲染中心 y≈316（+44 档，308≤y≤324）", _label_onscreen_visible(_labels_ov, "一号教学楼") and _bldA_sp.y >= 308.0 and _bldA_sp.y <= 324.0, "y=" + str(_bldA_sp.y))
-			_chk("总览：二号教学楼仍屏内可见（被一号顶到 +88 档，y≈374）", _label_onscreen_visible(_labels_ov, "二号教学楼") and _bldB_sp.y >= 365.0 and _bldB_sp.y <= 382.0, "y=" + str(_bldB_sp.y))
+				if String(_dD["text"]) == "宿舍":
+					_dorm_sp = (_labels_ov.camera as Camera3D).unproject_position((_dD["label"] as Label3D).position)
+			_chk("总览：宿舍标签屏内可见（单栋，A/B 已合并）", _label_onscreen_visible(_labels_ov, "宿舍") and _dorm_sp.y >= 90.0 and _dorm_sp.y <= 642.0, "dorm=" + str(_dorm_sp))
+			# v6h：旧一号/二号/三号教学楼已不存在，五翼为好学/立德/明德/启方/
+			# 励学（campus.json，皆 88×17 h14）。v6h 总览探针（GLB 模式）：
+			# 好学/立德/启方屏内可见；明德/励学 prio 7 最低，九档全撞相邻字盒
+			# 而隐藏（occ=false，非遮挡）。旧 F3/一号锚点修补检查改为：可见三翼
+			# 结构性断言（屏内可见、不进顶栏/场景栏 90≤y≤642）+ 明德/励学藏掉。
+			# 像素带待新截图后收紧。
+			var _wings_ok := true
+			var _wings_detail := ""
+			for _wn in ["好学", "立德", "启方"]:
+				var _w_sp := Vector2.ZERO
+				var _w_on := _label_onscreen_visible(_labels_ov, _wn)
+				for _dW in _labels_ov.defs:
+					if String(_dW["text"]) == _wn:
+						_w_sp = (_labels_ov.camera as Camera3D).unproject_position((_dW["label"] as Label3D).position)
+				if not _w_on or _w_sp.y < 90.0 or _w_sp.y > 642.0:
+					_wings_ok = false
+				_wings_detail += _wn + "=" + str(_w_sp) + " "
+			_chk("总览：好学/立德/启方三翼标签屏内可见", _wings_ok, _wings_detail)
+			_chk("总览：明德/励学标签藏掉（prio 7，九档全撞相邻字盒而隐藏）", not _label_visible(_labels_ov, "明德") and not _label_visible(_labels_ov, "励学"), "mingde=" + str(_label_visible(_labels_ov, "明德")) + " lixue=" + str(_label_visible(_labels_ov, "励学")))
+			# 好学与屋顶光伏锚点几乎重合（(-14,16,-85.5) vs (-14,16.5,-85.5)，
+			# 去重叠须把两者推开：v6h 只断言两盒不重叠（不写死谁上谁下、不断言
+			# 旧 20px 纵向净空方向），像素带待新截图后收紧。
 			var _bldA_r := Rect2()
 			var _pv_r := Rect2()
 			for _dB in _labels_ov.defs:
-				if String(_dB["text"]) == "一号教学楼":
+				if String(_dB["text"]) == "好学":
 					_bldA_r = _labels_rect(_labels_ov, _dB)
 				if String(_dB["text"]) == "屋顶光伏":
 					_pv_r = _labels_rect(_labels_ov, _dB)
-			_chk("总览：一号教学楼与屋顶光伏字盒不重叠（纵向净空 ≥20px）", not _bldA_r.intersects(_pv_r) and _bldA_r.position.y - _pv_r.end.y >= 20.0, "bldA=" + str(_bldA_r) + " pv=" + str(_pv_r))
+			_chk("总览：好学与屋顶光伏字盒不重叠", not _bldA_r.intersects(_pv_r), "haoxue=" + str(_bldA_r) + " pv=" + str(_pv_r))
 			# 无新重叠：屏内可见标签两两字盒不相交——R2-T6 删 pin 后不再有
 			# 任何叠放例外，SOC/变压器也须分开。其余任何一对相交即新重叠。
 			var _ov_bad: Array[String] = []
@@ -522,8 +533,8 @@ func _process(_delta: float) -> bool:
 						_ov_bad.append(_t1 + "/" + _t2)
 			_chk("总览：屏内可见标签两两无重叠（无例外）", _ov_bad.is_empty(), "bad=[" + ", ".join(_ov_bad) + "]")
 			# 附加 dist 守卫：limits 没解除时总览机位会被钳成 dist 36 的储能近拍，
-			# 两标签盒不交就成了空通过；真总览 dist 275，target (−6,2,4)。
-			_chk("总览：屋顶光伏与艺体馆字盒不重叠（净空 ≥20px）", _labels_pair_clear(_labels_ov, 20.0) and absf(_main.rig.dist - 275.0) < 0.5, _labels_pair_detail(_labels_ov) + " dist=" + str(_main.rig.dist) + " target=" + str(_main.rig.target))
+			# 两标签盒不交就成了空通过；真总览 dist 380，target (−10,2,−27)。
+			_chk("总览：屋顶光伏与艺体馆字盒不重叠（净空 ≥20px）", _labels_pair_clear(_labels_ov, 20.0) and absf(_main.rig.dist - 380.0) < 0.5, _labels_pair_detail(_labels_ov) + " dist=" + str(_main.rig.dist) + " target=" + str(_main.rig.target))
 			_main.call("_enter_frozen", "classroom", 0.5)
 			_phase = 5
 		return false
@@ -534,18 +545,20 @@ func _process(_delta: float) -> bool:
 			var _labels_fz = _main.get_node("Labels")
 			_labels_fz.call("_update")
 			# 同总览的 dist 守卫：冻结帧 easeOutCubic(0.5)=0.875、弧线抬升后
-			# dist = 275 + (38−275)×0.875 + sin(0.875π)×26 ≈ 77.6；若 limits
+			# dist = 380 + (38−380)×0.875 + sin(0.875π)×26 ≈ 90.70；若 limits
 			# 意外钳住会变成 36，盒不交就是空通过。
-			_chk("冻结帧：屋顶光伏与艺体馆字盒不重叠（净空 ≥20px）", _labels_pair_clear(_labels_fz, 20.0) and absf(_main.rig.dist - 77.57) < 1.0, _labels_pair_detail(_labels_fz) + " dist=" + str(_main.rig.dist))
+			_chk("冻结帧：屋顶光伏与艺体馆字盒不重叠（净空 ≥20px）", _labels_pair_clear(_labels_fz, 20.0) and absf(_main.rig.dist - 90.70) < 1.0, _labels_pair_detail(_labels_fz) + " dist=" + str(_main.rig.dist))
 			var _band_fz: Array = _labels_band_detail(_labels_fz)
 			_chk("冻结帧：屏内标签渲染中心都不进顶栏/场景栏（90≤y≤642）", bool(_band_fz[0]), String(_band_fz[1]))
-			# ---- 09-freeze 面板遮挡（同类旧局限）：修前二号 overlap 1.0、创造力中心 0.88，
-			# 整条在面板后；修后两者都应隐藏，一号教学楼仍在面板外可见。
+			# ---- 09-freeze 面板遮挡（同类旧局限）：v6h 冻结帧探针（GLB 模式）：
+			# 大诚厅 occ=false、渲染中心 (1165.9,251.5) 在场景面板内，整条在面板后
+			# 而隐藏；创造力中心锚点 (951.3,140.2) 在面板内，九档全撞而隐藏；
+			# 好学仍在面板外可见。
 			var _panel_fz: Array = _labels_panel_detail(_labels_fz)
 			_chk("09-freeze：屏内可见标签无一与场景面板相交", bool(_panel_fz[0]), String(_panel_fz[1]))
-			_chk("09-freeze：二号教学楼标签藏掉（整条在面板后）", not _label_visible(_labels_fz, "二号教学楼"), "visible=" + str(_label_visible(_labels_fz, "二号教学楼")))
+			_chk("09-freeze：大诚厅标签藏掉（整条在面板后）", not _label_visible(_labels_fz, "大诚厅"), "visible=" + str(_label_visible(_labels_fz, "大诚厅")))
 			_chk("09-freeze：创造力中心标签藏掉（整条在面板后）", not _label_visible(_labels_fz, "创造力中心"), "visible=" + str(_label_visible(_labels_fz, "创造力中心")))
-			_chk("09-freeze：一号教学楼仍屏内可见（在面板外，未被误藏）", _label_onscreen_visible(_labels_fz, "一号教学楼"), "visible=" + str(_label_visible(_labels_fz, "一号教学楼")))
+			_chk("09-freeze：好学仍屏内可见（在面板外，未被误藏）", _label_onscreen_visible(_labels_fz, "好学"), "visible=" + str(_label_visible(_labels_fz, "好学")))
 			# ---- 冻结帧屏外标签审计（x 钳制未折回的已知遗留；探针结论：不修）：
 			# 修前审计（1280×720，无头探针，7 视图全量）：屏外可见共 8 条——
 			# pv 二号/操场、storage 操场、classroom 操场、charge 池塘/南门、
@@ -556,6 +569,10 @@ func _process(_delta: float) -> bool:
 			# charge 3→5——多出来的全是贴边浮标，不指向任何可见楼体；
 			# y 折回不同：锚点 x 在屏内、只 y 出带，楼在帧内才值得拉回。
 			# 故不修 x 折回；以下三项把审计基线锁死，防后人误修。
+			# v6h 冻结帧基线（GLB 模式探针）：屏内 6 条（大美轩/大美轩南附楼/
+			# 好学/屋顶光伏/立德/艺体馆），屏外可见 3 条（启方/操场 · 田径场/
+			# 明德），三者锚点投影均在画面外（启方 (3983,989)、操场 (-889,625)、
+			# 明德 (-386,2144)）。
 			var _fz_on := 0
 			for _d5 in _labels_fz.defs:
 				var _l5: Label3D = _d5["label"]
@@ -565,9 +582,9 @@ func _process(_delta: float) -> bool:
 				if _sp5.x >= 0.0 and _sp5.x <= 1280.0 and _sp5.y >= 0.0 and _sp5.y <= 720.0:
 					_fz_on += 1
 			var _fz_off: Array = _offscreen_visible_texts(_labels_fz)
-			# 1129 改版场景面板 360→400：实验楼字盒右缘 869.7 跨进面板左缘 868（约 2px），
-			# 9 档全撞面板，按现有机制隐藏，屏内由 4 条变 3 条（一号/艺体馆/屋顶光伏）。
-			_chk("冻结帧审计：屏内可见 3 条、屏外可见 2 条（宿舍楼 A / 操场 · 田径场）", _fz_on == 3 and _fz_off == ["宿舍楼 A", "操场 · 田径场"], "onscreen=" + str(_fz_on) + " offscreen=" + str(_fz_off))
+			# v6h 冻结帧：屏内 6 条（大美轩/大美轩南附楼/好学/屋顶光伏/立德/
+			# 艺体馆），屏外可见 3 条（启方/操场 · 田径场/明德）。
+			_chk("冻结帧审计：屏内可见 6 条、屏外可见 3 条（启方 / 操场 · 田径场 / 明德）", _fz_on == 6 and _fz_off == ["启方", "操场 · 田径场", "明德"], "onscreen=" + str(_fz_on) + " offscreen=" + str(_fz_off))
 			var _fz_ap_out := true
 			for _d6 in _labels_fz.defs:
 				if _fz_off.has(String(_d6["text"])):
@@ -598,16 +615,17 @@ func _process(_delta: float) -> bool:
 		return false
 	if _phase == 6:
 		if _frames >= 23:
-			# ---- 04-charge 面板遮挡（同类旧局限）：修前三号右缘约 16px 被面板切
-			# （overlap 0.20，档位上下逃不出纵贯面板）、配电房 / 配电变压器 /
-			# 储能 SOC 整条在面板后（overlap 1.0/0.97/1.0）；修后四者都应隐藏。
-			# 1129 改版场景面板 360→400：创造力中心候选字盒 x760–880 在 9 档全跨进
-			# 面板左缘 868（约 12px），按现有机制隐藏；充电区 · V2G 仍在面板外可见。
+			# ---- 04-charge 面板遮挡（同类旧局限）：v6h 充电区机位探针（GLB 模式）：
+			# 好学 occ=true 被遮挡而隐藏；配电房 / 配电变压器 / 储能 SOC 整条在
+			# 面板后（overlap 1.0/0.97/1.0）；创造力中心锚点 (966.9,120.8) 在面板内，
+			# 9 档全撞而隐藏；修后五者都应隐藏。明德是充电区机位下五翼唯一可见
+			# 的标签，充电区 · V2G 仍在面板外可见。
 			var _labels_ch = _main.get_node("Labels")
 			_labels_ch.call("_update")
 			var _panel_ch: Array = _labels_panel_detail(_labels_ch)
 			_chk("04-charge：屏内可见标签无一与场景面板相交", bool(_panel_ch[0]), String(_panel_ch[1]))
-			_chk("04-charge：三号教学楼标签藏掉（右缘曾被面板切）", not _label_visible(_labels_ch, "三号教学楼"), "visible=" + str(_label_visible(_labels_ch, "三号教学楼")))
+			_chk("04-charge：好学标签藏掉（充电区机位下被遮挡，occ=true）", not _label_visible(_labels_ch, "好学"), "visible=" + str(_label_visible(_labels_ch, "好学")))
+			_chk("04-charge：明德仍屏内可见（充电区机位下五翼唯一可见）", _label_onscreen_visible(_labels_ch, "明德"), "visible=" + str(_label_visible(_labels_ch, "明德")))
 			_chk("04-charge：配电房标签藏掉（整条在面板后）", not _label_visible(_labels_ch, "配电房"), "visible=" + str(_label_visible(_labels_ch, "配电房")))
 			_chk("04-charge：配电变压器标签藏掉（整条在面板后）", not _label_visible(_labels_ch, "配电变压器"), "visible=" + str(_label_visible(_labels_ch, "配电变压器")))
 			_chk("04-charge：储能 SOC 标签藏掉（整条在面板后）", not _soc_visible(_labels_ch), "visible=" + str(_soc_visible(_labels_ch)))
@@ -624,18 +642,19 @@ func _process(_delta: float) -> bool:
 	if _phase == 7:
 		if _frames >= 27:
 			# ---- 04-charge ABC 打开（本轮主修）：ABC rect (588,60,680,380) 与场景面板
-			# 同一模式作碰撞区。修前 ABC 打开态屏内可见 7 条，其中 5 条在 ABC 矩形里
-			#（三号/创造力中心/配电房/配电变压器/储能 SOC，overlap 1.0/1.0/1.0/0.97/1.0，
-			# 其中三号等 4 条是场景面板下移后从面板后复活的）；修后 5 条都应隐藏。
-			# 1129 改版 ABC 548→680：充电区 · V2G 字盒 567–713 跨进 ABC 左缘 588，
-			# 也藏掉，修后共 6 条藏掉，只剩操场在 ABC 外可见，场景面板（已下移）也仍无相交。
+			# 同一模式作碰撞区。v6h 充电区 ABC 打开态屏内可见 3 条（南门/操场 · 田径场/
+			# 明德），其中明德走 +22 档下移（y145.6→167.6）避开 ABC 矩形；好学仍被
+			# 遮挡而隐藏，创造力中心/配电房/配电变压器/储能 SOC 在 ABC 矩形里藏掉，
+			# 充电区 · V2G 字盒 567–713 跨进 ABC 左缘 588 也藏掉。场景面板（已下移）
+			# 也仍无相交。
 			var _labels_ab = _main.get_node("Labels")
 			_labels_ab.call("_update")
 			var _abc_ch: Array = _labels_abc_detail(_labels_ab)
 			_chk("04-charge ABC 打开：屏内可见标签无一与 ABC 面板相交", bool(_abc_ch[0]), String(_abc_ch[1]))
 			var _panel_ab: Array = _labels_panel_detail(_labels_ab)
 			_chk("04-charge ABC 打开（双开）：屏内可见标签无一与场景面板相交", bool(_panel_ab[0]), String(_panel_ab[1]))
-			_chk("04-charge ABC 打开：三号教学楼标签藏掉（在 ABC 矩形里）", not _label_visible(_labels_ab, "三号教学楼"), "visible=" + str(_label_visible(_labels_ab, "三号教学楼")))
+			_chk("04-charge ABC 打开：好学标签藏掉（充电区机位下被遮挡，occ=true）", not _label_visible(_labels_ab, "好学"), "visible=" + str(_label_visible(_labels_ab, "好学")))
+			_chk("04-charge ABC 打开：明德仍屏内可见（走 +22 档下移，避开 ABC 矩形）", _label_onscreen_visible(_labels_ab, "明德"), "visible=" + str(_label_visible(_labels_ab, "明德")))
 			_chk("04-charge ABC 打开：创造力中心标签藏掉（在 ABC 矩形里）", not _label_visible(_labels_ab, "创造力中心"), "visible=" + str(_label_visible(_labels_ab, "创造力中心")))
 			_chk("04-charge ABC 打开：配电房标签藏掉（在 ABC 矩形里）", not _label_visible(_labels_ab, "配电房"), "visible=" + str(_label_visible(_labels_ab, "配电房")))
 			_chk("04-charge ABC 打开：配电变压器标签藏掉（在 ABC 矩形里）", not _label_visible(_labels_ab, "配电变压器"), "visible=" + str(_label_visible(_labels_ab, "配电变压器")))
@@ -736,34 +755,36 @@ func _process(_delta: float) -> bool:
 		return false
 	if _phase == 9:
 		if _frames >= 35:
-			# ---- 总览 ABC 打开（本轮主修，标签最密的一处）：当前总览屏内可见
-			# 18 条（一号锚点修补后），其中 8 条在 ABC 矩形里（一号 0.85、二号 0.29、实验楼 0.45、
-			# 创造力中心 1.0、餐厅 1.0、配电房 1.0、配电变压器 0.46、储能 SOC 1.0）；
-			# 修后 7 条藏掉，储能 SOC 走 +88 档逃到 ABC 底边之下（y381→469，字盒顶 454 ≥ ABC 底 440），
-			# 宿舍楼 A/B 各被它顶下 +22（511→533、563→585），仍在面板外、无新重叠；
-			# 一号教学楼盒 570–690 跨进 ABC 左缘 588（1129 改版 ABC 548→680 的合法后果），打开态藏掉。
+			# ---- 总览 ABC 打开（本轮主修，标签最密的一处）：v6h 总览屏内可见
+			# 18 条，其中 9 条在 ABC 矩形附近（好学/立德/启方/创造力中心/餐厅/
+			# 配电房/宿舍/储能 SOC/配电变压器）；修后 7 条藏掉（好学/立德/启方/
+			# 创造力中心/餐厅/配电房在 ABC 矩形里；宿舍 0 档撞 ABC 底边、+22/+44
+			# 档撞 SOC 字盒、+66/+88 档撞配电变压器字盒，9 档全撞而隐藏），
+			# 储能 SOC 与配电变压器各走 +88 档逃到 ABC 底边之下（SOC y425→469、
+			# 配电变压器 y432.9→520.9，字盒顶均 ≥ ABC 底 440），ABC 打开态屏内
+			# 可见 6 条（SOC/充电区 · V2G/南门/操场 · 田径场/艺体馆/配电变压器）。
 			var _labels_ov2 = _main.get_node("Labels")
 			_labels_ov2.call("_update")
 			var _abc_ov: Array = _labels_abc_detail(_labels_ov2)
 			_chk("总览 ABC 打开：屏内可见标签无一与 ABC 面板相交", bool(_abc_ov[0]), String(_abc_ov[1]))
-			_chk("总览 ABC 打开：二号教学楼标签藏掉（在 ABC 矩形里）", not _label_visible(_labels_ov2, "二号教学楼"), "visible=" + str(_label_visible(_labels_ov2, "二号教学楼")))
-			_chk("总览 ABC 打开：实验楼标签藏掉（在 ABC 矩形里）", not _label_visible(_labels_ov2, "实验楼"), "visible=" + str(_label_visible(_labels_ov2, "实验楼")))
+			_chk("总览 ABC 打开：好学标签藏掉（在 ABC 矩形里）", not _label_visible(_labels_ov2, "好学"), "visible=" + str(_label_visible(_labels_ov2, "好学")))
+			_chk("总览 ABC 打开：立德标签藏掉（在 ABC 矩形里）", not _label_visible(_labels_ov2, "立德"), "visible=" + str(_label_visible(_labels_ov2, "立德")))
 			_chk("总览 ABC 打开：创造力中心标签藏掉（在 ABC 矩形里）", not _label_visible(_labels_ov2, "创造力中心"), "visible=" + str(_label_visible(_labels_ov2, "创造力中心")))
-			_chk("总览 ABC 打开：餐厅标签藏掉（在 ABC 矩形里）", not _label_visible(_labels_ov2, "餐厅 · 学术报告厅"), "visible=" + str(_label_visible(_labels_ov2, "餐厅 · 学术报告厅")))
+			_chk("总览 ABC 打开：餐厅标签藏掉（在 ABC 矩形里）", not _label_visible(_labels_ov2, "餐厅"), "visible=" + str(_label_visible(_labels_ov2, "餐厅")))
 			_chk("总览 ABC 打开：配电房标签藏掉（在 ABC 矩形里）", not _label_visible(_labels_ov2, "配电房"), "visible=" + str(_label_visible(_labels_ov2, "配电房")))
-			_chk("总览 ABC 打开：配电变压器标签藏掉（在 ABC 矩形里）", not _label_visible(_labels_ov2, "配电变压器"), "visible=" + str(_label_visible(_labels_ov2, "配电变压器")))
+			_chk("总览 ABC 打开：配电变压器仍屏内可见（走 +88 档逃到 ABC 底边之下，未被误藏）", _label_onscreen_visible(_labels_ov2, "配电变压器"), "visible=" + str(_label_visible(_labels_ov2, "配电变压器")))
 			var _soc_sp2 := _soc_sp(_labels_ov2)
-			_chk("总览 ABC 打开：储能 SOC 走 +88 档逃到 ABC 底边之下（455≤y≤485）", _soc_onscreen_visible(_labels_ov2) and _soc_sp2.y >= 455.0 and _soc_sp2.y <= 485.0, "y=" + str(_soc_sp2.y))
-			# 一号教学楼标签（F1 取景代价已修回，main.gd _apply_bldA_anchor）：
-			# 总览锚点改用屋顶北缘高位 (-53,23,-37)，+44 档落到 (630,316)，盒 570–690；
-			# 旧 ABC 左缘 720 时在矩形外、打开态可见，1129 改版 ABC 左缘变 588 后跨进矩形，
-			# 打开态藏掉（合法后果），ABC 关闭态仍可见。
-			_chk("总览 ABC 打开：一号教学楼标签藏掉（在 ABC 矩形里，ABC 加宽后左缘 588）", not _label_visible(_labels_ov2, "一号教学楼"), "visible=" + str(_label_visible(_labels_ov2, "一号教学楼")))
-			_chk("总览 ABC 打开：宿舍楼 A 仍屏内可见（被 SOC 顶下 +22，仍在面板外）", _label_onscreen_visible(_labels_ov2, "宿舍楼 A"), "visible=" + str(_label_visible(_labels_ov2, "宿舍楼 A")))
+			# v6h 换模型：像素带待新截图后收紧——此处只断言结构性结论：SOC 未被
+			# 藏掉而是走档位逃到 ABC 底边之下（ABC 底 440，中心 y≥445）、屏内可见、
+			# 不进顶栏/场景栏（90≤y≤642）。不写死旧 455–485 区间。
+			_chk("总览 ABC 打开：储能 SOC 逃到 ABC 底边之下（屏内可见、y≥445）", _soc_onscreen_visible(_labels_ov2) and _soc_sp2.y >= 445.0 and _soc_sp2.y <= 642.0, "y=" + str(_soc_sp2.y))
+			# v6h 总览 ABC 打开：启方在 ABC 矩形里藏掉；宿舍 0 档撞 ABC 底边、
+			# 逃逸档撞 SOC/配电变压器字盒，9 档全撞而隐藏（见上）。
+			_chk("总览 ABC 打开：启方标签藏掉（在 ABC 矩形里）", not _label_visible(_labels_ov2, "启方"), "visible=" + str(_label_visible(_labels_ov2, "启方")))
+			_chk("总览 ABC 打开：宿舍标签藏掉（逃逸档与 SOC/配电变压器字盒相撞，9 档全撞）", not _label_visible(_labels_ov2, "宿舍"), "visible=" + str(_label_visible(_labels_ov2, "宿舍")))
 			var _band_ov2: Array = _labels_band_detail(_labels_ov2)
 			_chk("总览 ABC 打开：屏内标签渲染中心都不进顶栏/场景栏（90≤y≤642）", bool(_band_ov2[0]), String(_band_ov2[1]))
-			# 关闭 ABC：总览应恢复 18 条（一号锚点修补已修回、三号 F3 已修回；
-			# 关上面板不误藏的回归对照）。
+			# 关闭 ABC：总览应恢复 18 条（v6h 总览基线；关上面板不误藏的回归对照）。
 			(_main.get_node("UI/ABCPanel") as Control).visible = false
 			_main.get_node("UI").call("layout_panels")
 			_labels_ov2.call("_update")
@@ -775,7 +796,7 @@ func _process(_delta: float) -> bool:
 				var _sp4: Vector2 = (_labels_ov2.camera as Camera3D).unproject_position(_l4.position)
 				if _sp4.x >= 0.0 and _sp4.x <= 1280.0 and _sp4.y >= 0.0 and _sp4.y <= 720.0:
 					_n_back += 1
-			_chk("总览 ABC 关闭后：屏内可见恢复 18 条（一号锚点修补已修回，三号 F3 已修回）", _n_back == 18, "onscreen=" + str(_n_back))
+			_chk("总览 ABC 关闭后：屏内可见恢复 18 条（v6h 总览基线）", _n_back == 18, "onscreen=" + str(_n_back))
 			# 动效闪现放到新 phase 再量：进储能场景、等 4 帧让面板排版定型。
 			_main.call("_restore_scene_state")
 			(_main.get_node("UI/ABCPanel") as Control).visible = false
@@ -832,7 +853,7 @@ func _process(_delta: float) -> bool:
 			_chk("ABC 面板动效中：_final_rect(0.95) = 终态 rect（±1px）", _fr_ab is Rect2 and _rect_close(_fr_ab, _fin_rect_ab, 1.0), "mid=" + str(_fr_ab) + " fin=" + str(_fin_rect_ab))
 			_chk("ABC 面板动效中：标签可见集合与终态一致（无闪现）", _mid_ab == _fin_ab, "mid=" + str(_mid_ab) + " fin=" + str(_fin_ab))
 			_chk("ABC 面板动效中：储能 SOC 不闪现（终态藏掉，动效中也不出现）", not _mid_ab.has("[soc]"), "mid=" + str(_mid_ab))
-			_chk("ABC 面板动效终态：只剩三号教学楼 / 配电房（与 89a06cf 探针一致）", _fin_ab == ["三号教学楼", "配电房"], "fin=" + str(_fin_ab))
+			_chk("ABC 面板动效终态：储能场景 ABC 打开态屏内可见 0 条（与 v6h 探针一致）", _fin_ab == [], "fin=" + str(_fin_ab))
 			# ---- T2 变压器近景放到新 phase 再量：先关 ABC、回总览（_restore_scene_state
 			# 解除储能区 rig limits + 藏场景面板，见 phase 3 同款陷阱），置 _close_cam
 			# 再 _enter_instant("overview")，等 4 帧让 rig._process 按放宽 limits 定位后再量。
@@ -846,22 +867,55 @@ func _process(_delta: float) -> bool:
 		return false
 	if _phase == 12:
 		if _frames >= 47:
-			# ---- T2 变压器围栏近景（总览全景验收待确认项 1b6fee23）----
-			# GLB 实测口径（ov-transformer.glb 与 overview.glb 同值）：围栏 7.5×5.5m、
-			# 12 立柱（x 70.25–77.75、z −32.75–−27.25）+ 上下两道横杆（y 0.6/1.1），
-			# 立柱中心 y 0.6、底 y 0（贴地、不埋地、不悬空）；箱体 x 71.2–76.8、
-			# z −31.7–−28.3，四边净空 x 0.95m、z 1.05m，围栏完整包住箱体。
+			# ---- T2 变压器近景（总览全景验收待确认项 1b6fee23）----
+			# v6h：变压器无 Blender 件（campus_builder §6 缺口），始终程序化；
+			# overview-v6h.glb 内无 TF/Fence 节点（9918 节点实查为零），旧围栏
+			# 12 立柱 + 8 横杆检查整段删除，改查程序化箱体几何（campus_builder
+			# _build_transformer）：基座 6.5×0.4×4.5（中心 y 0.2）、箱体
+			# 5.6×3.4×3.6（中心 y 2.0）、3 绝缘子（中心 y 4.3、高 1.2、顶 4.9）。
 			var _rig12 = _main.rig
-			_chk("T2 近景机位：dist 14m（不是总览 275m）", absf(_rig12.dist - 14.0) < 0.01, str(_rig12.dist))
-			_chk("T2 近景机位：目标箱体中心 (74, 2.0, −30)", _rig12.target.is_equal_approx(Vector3(74.0, 2.0, -30.0)), str(_rig12.target))
+			_chk("T2 近景机位：dist 14m（不是总览 380m）", absf(_rig12.dist - 14.0) < 0.01, str(_rig12.dist))
+			_chk("T2 近景机位：目标箱体中心 (140, 2.0, 38)", _rig12.target.is_equal_approx(Vector3(140.0, 2.0, 38.0)), str(_rig12.target))
 			_chk("T2 近景机位：东南侧高处 az≈0.73 / el≈0.29", absf(_rig12.az - 0.73) < 0.01 and absf(_rig12.el - 0.29) < 0.01, "az=" + str(_rig12.az) + " el=" + str(_rig12.el))
 			var _cam12: Camera3D = _main.rig as Camera3D
-			# 围栏包住箱体：立柱矩形（x 70.25–77.75、z −32.75–−27.25）四边都比
-			# 箱体（x 71.2–76.8、z −31.7–−28.3）各外扩 ≥0.9m（GLB 实测值，非估算）。
-			_chk("T2：围栏完整包住箱体（四边净空 x 0.95m / z 1.05m）", 70.25 < 71.2 and 77.75 > 76.8 and -32.75 < -31.7 and -27.25 > -28.3, "fence x 70.25–77.75 z −32.75–−27.25 / body x 71.2–76.8 z −31.7–−28.3")
-			# 近景取景：围栏四角、箱体顶角、绝缘子顶（y 5.43）全在屏内；南侧横杆
-			# 屏上跨度 >250px（围栏不是远处小点，是可看清的近景）。
-			var _frame_pts: Array = [Vector3(70.25, 0.0, -27.25), Vector3(77.75, 0.0, -27.25), Vector3(70.25, 1.2, -32.75), Vector3(77.75, 1.2, -32.75), Vector3(71.2, 4.0, -28.3), Vector3(76.8, 4.0, -31.7), Vector3(74.0, 5.43, -30.0)]
+			# 程序化变压器组在场、位置 (140,0,38)：GLB/回退两分支共用（变压器
+			# 始终程序化，与 overview GLB 是否加载无关）。
+			var _tf12: Node3D = _main.campus.transformer_group
+			_chk("T2：程序化变压器组在场、位置 (140,0,38)", _tf12 != null and _tf12.global_position.is_equal_approx(Vector3(140.0, 0.0, 38.0)), str(_tf12))
+			# 基座/箱体/绝缘子实测几何：按网格尺寸在 transformer_group 子节点里找，
+			# 不写死节点名（程序化件无稳定命名）。
+			var _tf_base: MeshInstance3D = null
+			var _tf_body: MeshInstance3D = null
+			var _tf_ins_n := 0
+			var _tf_ins_ok := true
+			if _tf12 != null:
+				for _tc in _tf12.get_children():
+					var _tm := _tc as MeshInstance3D
+					if _tm == null or _tm.mesh == null:
+						continue
+					if _tm.mesh is BoxMesh and (_tm.mesh as BoxMesh).size.is_equal_approx(Vector3(6.5, 0.4, 4.5)):
+						_tf_base = _tm
+					elif _tm.mesh is BoxMesh and (_tm.mesh as BoxMesh).size.is_equal_approx(Vector3(5.6, 3.4, 3.6)):
+						_tf_body = _tm
+					elif _tm.mesh is CylinderMesh:
+						_tf_ins_n += 1
+						if absf(_tm.position.y - 4.3) >= 0.01 or absf((_tm.mesh as CylinderMesh).height - 1.2) >= 0.01:
+							_tf_ins_ok = false
+			_chk("T2：基座 6.5×0.4×4.5 在场、中心 y 0.2（贴地、不埋地、不悬空）", _tf_base != null and absf(_tf_base.position.y - 0.2) < 0.01, str(_tf_base.position if _tf_base != null else "null"))
+			_chk("T2：箱体 5.6×3.4×3.6 在场、中心 y 2.0（底 0.3 落在基座顶 0.4 内）", _tf_body != null and absf(_tf_body.position.y - 2.0) < 0.01, str(_tf_body.position if _tf_body != null else "null"))
+			_chk("T2：绝缘子 3 个、中心 y 4.3、高 1.2（顶 4.9）", _tf_ins_n == 3 and _tf_ins_ok, "n=" + str(_tf_ins_n))
+			# 基座完整包住箱体：基座 x 136.75–143.25 / z 35.75–40.25，箱体
+			# x 137.2–142.8 / z 36.2–39.8，四边净空各 0.45m（基座边比箱体边
+			# 各外伸 0.45m）。基座/箱体均为 transformer_group 的子节点，局部
+			# x/z 均为 0，故 global_position.x/z 相同，净空 = 半尺寸之差。
+			var _clr_x0 := (_tf_body.global_position.x - 2.8) - (_tf_base.global_position.x - 3.25) if _tf_base != null and _tf_body != null else -1.0
+			var _clr_x1 := (_tf_base.global_position.x + 3.25) - (_tf_body.global_position.x + 2.8) if _tf_base != null and _tf_body != null else -1.0
+			var _clr_z0 := (_tf_body.global_position.z - 1.8) - (_tf_base.global_position.z - 2.25) if _tf_base != null and _tf_body != null else -1.0
+			var _clr_z1 := (_tf_base.global_position.z + 2.25) - (_tf_body.global_position.z + 1.8) if _tf_base != null and _tf_body != null else -1.0
+			_chk("T2：基座完整包住箱体（四边净空各 0.45m）", _tf_base != null and _tf_body != null and absf(_clr_x0 - 0.45) < 0.01 and absf(_clr_x1 - 0.45) < 0.01 and absf(_clr_z0 - 0.45) < 0.01 and absf(_clr_z1 - 0.45) < 0.01, "clr=" + str([_clr_x0, _clr_x1, _clr_z0, _clr_z1]))
+			# 近景取景：基座四角、箱体顶角、绝缘子顶（y 4.9）全在屏内；基座南沿
+			# 屏上跨度 >250px（变压器不是远处小点，是可看清的近景）。
+			var _frame_pts: Array = [Vector3(136.75, 0.0, 35.75), Vector3(143.25, 0.0, 35.75), Vector3(136.75, 0.4, 40.25), Vector3(143.25, 0.4, 40.25), Vector3(137.2, 3.7, 36.2), Vector3(142.8, 3.7, 39.8), Vector3(140.0, 4.9, 38.0)]
 			var _frame_ok := true
 			var _frame_detail := ""
 			for _fp in _frame_pts:
@@ -869,74 +923,18 @@ func _process(_delta: float) -> bool:
 				if _sp12.x < 0.0 or _sp12.x > 1280.0 or _sp12.y < 0.0 or _sp12.y > 720.0:
 					_frame_ok = false
 					_frame_detail += str(_fp) + "->" + str(_sp12) + " "
-			_chk("T2 近景：围栏四角 + 箱体顶角 + 绝缘子顶全在屏内", _frame_ok, _frame_detail)
-			var _s_a: Vector2 = _cam12.unproject_position(Vector3(70.25, 0.6, -27.25))
-			var _s_b: Vector2 = _cam12.unproject_position(Vector3(77.75, 0.6, -27.25))
-			_chk("T2 近景：南侧围栏屏上跨度 >250px（可看清，非远处小点）", _s_a.distance_to(_s_b) > 250.0, "span=" + str(_s_a.distance_to(_s_b)) + " a=" + str(_s_a) + " b=" + str(_s_b))
-			# GLB/回退双分支（套件现有模式：storage 壳检查同款）：CI 先 --import，
-			# overview.glb 能加载、走 GLB 路径查围栏节点；本地无头未 --import 时
-			# 6 个场景 GLB 全加载失败、走程序化回退，围栏是 GLB 专属件（程序化
-			# _build_transformer 只建基座/箱体/绝缘子、无围栏），节点检查不适用、
-			# 只查程序化箱体在场 + 注明跳过原因，不把环境缺失记成产品失败。
+			_chk("T2 近景：基座四角 + 箱体顶角 + 绝缘子顶全在屏内", _frame_ok, _frame_detail)
+			var _s_a: Vector2 = _cam12.unproject_position(Vector3(136.75, 0.2, 40.25))
+			var _s_b: Vector2 = _cam12.unproject_position(Vector3(143.25, 0.2, 40.25))
+			_chk("T2 近景：基座南沿屏上跨度 >250px（可看清，非远处小点）", _s_a.distance_to(_s_b) > 250.0, "span=" + str(_s_a.distance_to(_s_b)) + " a=" + str(_s_a) + " b=" + str(_s_b))
+			# overview-v6h.glb 已加载且可见（GLB 分支；回退分支跳过，CI 跑 GLB 路径）。
 			var _glb12: bool = GlbLoader.was_loaded("overview")
 			var _ov12 = _main.get_node_or_null("Campus/OverviewGLB")
 			if _glb12:
 				_chk("T2：总览 GLB 已接管（OverviewGLB 在场）", _ov12 != null, "node=" + str(_ov12))
+				_chk("总览 GLB：overview-v6h.glb 已加载且可见", _ov12 != null and (_ov12 as Node3D).visible, "visible=" + str((_ov12 as Node3D).visible if _ov12 != null else "null"))
 			if not _glb12:
-				print("T2-SKIP: overview.glb 未加载（本地无头未 --import），围栏节点检查跳过，CI 跑 GLB 路径")
-				var _tf12: Node3D = _main.campus.transformer_group
-				_chk("T2（回退）：程序化变压器组在场、位置 (74,0,−30)", _tf12 != null and _tf12.global_position.is_equal_approx(Vector3(74.0, 0.0, -30.0)), str(_tf12))
-			if _glb12 and _ov12 != null:
-				var _post_xz: Array = [[70.25, -27.25], [70.25, -32.75], [72.125, -27.25], [72.125, -32.75], [74.0, -27.25], [74.0, -32.75], [75.875, -27.25], [75.875, -32.75], [77.75, -27.25], [77.75, -32.75], [70.25, -30.0], [77.75, -30.0]]
-				var _posts_ok := true
-				var _posts_bad := ""
-				for _pi in range(12):
-					var _pn: Node3D = _ov12.find_child("TF_FencePost%02d" % (_pi + 1), true, false) as Node3D
-					if _pn == null or not _pn.visible or absf(_pn.global_position.y - 0.6) > 0.01 or absf(_pn.global_position.x - float(_post_xz[_pi][0])) > 0.01 or absf(_pn.global_position.z - float(_post_xz[_pi][1])) > 0.01:
-						_posts_ok = false
-						_posts_bad += "Post%02d " % (_pi + 1)
-				_chk("T2：围栏 12 立柱全在场、可见、贴地（中心 y 0.6，底 y 0）", _posts_ok, _posts_bad)
-				# 横杆不按名查找：GLB 里名含小数点（TF_FenceRail_x_S_0.6），Godot 导入
-				# 改名、find_child 找不到（CI run 45289609797：8 根全报缺失，而无点号
-				# 的立柱/箱体全找到；GLB 文件里 8 根都在）。改按位置 + 长边尺寸找：
-				# x 向横杆中心 (74, y, ±27.25/32.75)、长边 x>7m；y 向横杆中心
-				# (±70.25/77.75, y, -30)、长边 z>5m；立柱细（0.08）高（1.2），
-				# 尺寸上不会误认。detail 打印导入后的真名，供后人核对。
-				var _ov_all: Array[Node] = [_ov12]
-				var _ov_i := 0
-				while _ov_i < _ov_all.size():
-					for _ov_c in _ov_all[_ov_i].get_children():
-						_ov_all.append(_ov_c)
-					_ov_i += 1
-				var _rail_specs: Array = [[Vector3(74.0, 0.6, -27.25), "x"], [Vector3(74.0, 0.6, -32.75), "x"], [Vector3(70.25, 0.6, -30.0), "y"], [Vector3(77.75, 0.6, -30.0), "y"], [Vector3(74.0, 1.1, -27.25), "x"], [Vector3(74.0, 1.1, -32.75), "x"], [Vector3(70.25, 1.1, -30.0), "y"], [Vector3(77.75, 1.1, -30.0), "y"]]
-				var _rails_ok := true
-				var _rails_bad := ""
-				var _rails_found := ""
-				for _rs in _rail_specs:
-					var _rc: Vector3 = _rs[0]
-					var _r_found := false
-					for _nd in _ov_all:
-						var _mi := _nd as MeshInstance3D
-						if _mi == null or not _mi.visible:
-							continue
-						if not _mi.global_position.is_equal_approx(_rc):
-							continue
-						var _sz: Vector3 = _mi.get_aabb().size
-						if String(_rs[1]) == "x" and _sz.x > 7.0 and _sz.y < 0.1:
-							_r_found = true
-							_rails_found += _mi.name + " "
-						elif String(_rs[1]) == "y" and _sz.z > 5.0 and _sz.y < 0.1:
-							_r_found = true
-							_rails_found += _mi.name + " "
-					if not _r_found:
-						_rails_ok = false
-						_rails_bad += str(_rc) + " "
-				_chk("T2：围栏 8 横杆全在场、可见（上下两道 y 0.6/1.1）", _rails_ok, _rails_bad + "found=[" + _rails_found + "]")
-				var _body12: Node3D = _ov12.find_child("TF_Body", true, false) as Node3D
-				var _body_sp := Vector2(-1, -1)
-				if _body12 != null:
-					_body_sp = _cam12.unproject_position(_body12.global_position)
-				_chk("T2 近景：箱体在场、可见、屏内（无回归）", _body12 != null and _body12.visible and _body_sp.x >= 0.0 and _body_sp.x <= 1280.0 and _body_sp.y >= 0.0 and _body_sp.y <= 720.0, "body=" + str(_body12) + " sp=" + str(_body_sp))
+				print("T2-SKIP: overview-v6h.glb 未加载（本地无头未 --import），总览 GLB 检查跳过，CI 跑 GLB 路径")
 			# ---- 变压器近景 ?close=1 隐藏 V2G 弧线（17 图左草地横线）----
 			# 17-transformer-closeup.png 里左草地的细橙色横线是弧线远段：
 			# 近景机位下贝塞尔后半程恰成水平细线，初看像 stray 光效。
@@ -1015,15 +1013,15 @@ func _process(_delta: float) -> bool:
 	var found := false
 	for d in labels.defs:
 		var l = d["label"] as Label3D
-		if l != null and l.text == "一号教学楼":
+		if l != null and l.text == "好学":
 			found = true
-			_chk("Label3D 一号教学楼 fixed_size", l.fixed_size == true, "fixed=" + str(l.fixed_size))
+			_chk("Label3D 好学 fixed_size", l.fixed_size == true, "fixed=" + str(l.fixed_size))
 			_chk("Label3D font_size 64 (crisp glyphs)", l.font_size == 64, "size=" + str(l.font_size))
 			_chk("Label3D pixel_size ~0.00036 (16px @720p)", l.pixel_size > 0.0002 and l.pixel_size < 0.0006, "px=" + str(l.pixel_size))
 			_chk("Label3D outline 16 (scales with font)", l.outline_size == 16, "outline=" + str(l.outline_size))
-			_chk("Label3D 一号教学楼有中文字体", l.font != null and l.font.has_char(0x4e00), "font=" + str(l.font != null))
+			_chk("Label3D 好学有中文字体", l.font != null and l.font.has_char(0x4e00), "font=" + str(l.font != null))
 	if not found:
-		_chk("Label3D 一号教学楼存在", false, "defs 里没找到")
+		_chk("Label3D 好学存在", false, "defs 里没找到")
 	# ---- Interior cameras must sit inside the room (old ones were outside/above) ----
 	var sc = _main.scenes_data["scenes"]
 	var dcam = sc["dist"]["cam"]

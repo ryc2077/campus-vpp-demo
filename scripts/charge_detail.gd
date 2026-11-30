@@ -8,7 +8,7 @@ var arc_mats: Array[StandardMaterial3D] = []
 var arc_segs: Array[MeshInstance3D] = []
 var arc_from := Vector3(44, 2.0, 76)
 var arc_mid := Vector3(54, 9.0, 20)
-var arc_to := Vector3(64, 3.0, -30)
+var arc_to := Vector3(108, 3.0, 38)
 
 func _ready() -> void:
 	_build()

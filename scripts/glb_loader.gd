@@ -9,7 +9,7 @@ extends RefCounted
 ## 局部坐标场景（classroom/dist）挂各自内景节点原点。
 
 const SCENES := {
-	"overview": "res://assets/models/scenes/overview.glb",
+	"overview": "res://assets/models/scenes/overview-v6h.glb",
 	"pv": "res://assets/models/scenes/pv.glb",
 	"storage": "res://assets/models/scenes/storage.glb",
 	"classroom": "res://assets/models/scenes/classroom.glb",

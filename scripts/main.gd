@@ -179,27 +179,6 @@ func _setup_labels() -> void:
 	for b in campus_data["buildings"]:
 		var pos: Array = b["pos"]
 		var anchor := Vector3(pos[0], float(b["height"]) + 2.0, pos[1])
-		if String(b["id"]) == "bldC":
-			# F3（三号教学楼总览标签缺失，run 45261531067）：楼顶锚点 (26,16,-30)
-			# 在总览屏上被配电房/SOC/餐厅九档全堵死（探针逐档复算），楼顶四个角
-			# 与楼顶边缘锚点全军覆没。楼南侧低位 (17,8,-20) 是总览唯一活口：
-			# 屏上 (724,346)，+88 档落到 (724,434)，楼南立面正下方空地，
-			# 不撞任何标签；但同锚点在 charge 会误现、storage 会落到屏外，
-			# 所以锚点按场景分（见 _apply_c3_anchor）：总览用 (17,8,-20)，
-			# 其余场景用楼顶 (26,16,-30)。启动即总览，先按总览锚点建。
-			anchor = Vector3(17, 8, -20)
-		if String(b["id"]) == "bldA":
-			# 一号教学楼总览标签修补（F1 取景代价，run 45261531067 之后）：
-			# 总览 dist 275 后，楼顶锚点 (-56,21,-30) 屏上与屋顶光伏锚点只差约
-			# 10px，九档全堵死（探针逐档复算：0/±22/−44 撞屋顶光伏，
-			# +44/+66/+88 只差操场盒 8px 横向重叠，−66/−88 撞艺体馆）。
-			# 总览改用屋顶北缘高位 (-53,23,-37)：仍在屋顶上方（x −53 在楼长
-			# −76..−36 内、z −37 在楼宽 −37.5..−22.5 内、y 23 为屋顶 +4m，
-			# occ=false），屏上 (630,272)，+44 档落到 (630,316)，与屋顶光伏盒底
-			# 净空约 39px、与操场盒右缘约 8px、与二号 +88 档约 8px；
-			# 唯一连带是二号教学楼 +44→+88（329.8→373.8），其余标签不动。
-			# 其余场景用楼顶原锚点（见 _apply_bldA_anchor），启动即总览，先按总览锚点建。
-			anchor = Vector3(-53, 23, -37)
 		labels.add_label(String(b["name"]), DataLoader.color_from_hex("#17557f"), int(b["label_prio"]), anchor)
 	for e in campus_data["labels_extra"]:
 		var pos: Array = e["pos"]
@@ -208,28 +187,28 @@ func _setup_labels() -> void:
 		# 与 SOC 盒底净空 26.8px），宿舍楼 A/B 各被顶到 +66，18 条全可见、0 重叠
 		#（回退总览 fc4e61b6 已实测，GLB 总览本轮同口径）。
 		labels.add_label(String(e["text"]), DataLoader.color_from_hex(e["color"]), int(e["prio"]), Vector3(pos[0], pos[1], pos[2]))
-	labels.add_label("操场 · 田径场", Color("#c2503f"), int(campus_data["playground"]["label_prio"]), Vector3(-80, 5, 25))
-	labels.add_label("池塘", Color("#2e7f86"), int(campus_data["pond"]["label_prio"]), Vector3(82, 2.5, 78))
+	labels.add_label("操场 · 田径场", Color("#c2503f"), int(campus_data["playground"]["label_prio"]), Vector3(-109, 5, -18))
+	labels.add_label("池塘", Color("#2e7f86"), int(campus_data["pond"]["label_prio"]), Vector3(77, 2.5, 58))
 	labels.add_label("充电区 · V2G", Color("#9a3412"), int(campus_data["charge"]["label_prio"]), Vector3(44, 8.4, 76))
-	labels.add_label("南门", Color("#17557f"), int(campus_data["gate"]["label_prio"]), Vector3(0, 8.5, 98))
-	_storage_label = labels.add_label("储能柜 · SOC 90%", Color("#047857"), 0, Vector3(64, 9.6, -30), "soc")
+	labels.add_label("南门", Color("#17557f"), int(campus_data["gate"]["label_prio"]), Vector3(0, 8.5, 71))
+	_storage_label = labels.add_label("储能柜 · SOC 90%", Color("#047857"), 0, Vector3(108, 9.6, 38), "soc")
 
 func _setup_interiors() -> void:
 	cls_interior = ClassroomInteriorScene.instantiate()
-	cls_interior.position = Vector3(-56, 0, -30)
+	cls_interior.position = Vector3(-14, 0, -85.5)
 	cls_interior.visible = false
 	add_child(cls_interior)
 	dist_interior = DistInteriorScene.instantiate()
 	dist_interior.skip_bg_comp = _skip_bg_comp # 须在 add_child（即 _build）前置起
-	dist_interior.position = Vector3(48, 0, -30)
+	dist_interior.position = Vector3(125, 0, 38)
 	dist_interior.visible = false
 	add_child(dist_interior)
 	sto_interior = StorageInteriorScene.instantiate()
-	sto_interior.position = Vector3(64, 0, -30)
+	sto_interior.position = Vector3(108, 0, 38)
 	sto_interior.visible = false
 	add_child(sto_interior)
 	pv_detail = PvDetailScene.instantiate()
-	pv_detail.position = Vector3(-56, 19.15, -30)
+	pv_detail.position = Vector3(-14, 14.15, -85.5)
 	pv_detail.visible = false
 	add_child(pv_detail)
 	chg_detail = ChargeDetailScene.instantiate()
@@ -383,41 +362,9 @@ func _deferred_open_abc() -> void:
 		abc_panel.visible = true
 		ui.layout_panels()
 
-## 三号教学楼标签锚点按场景分（F3）：总览是 18 标签密排地图，楼顶锚点在
-## 总览屏上九档全堵死，改用楼南侧低位 (17,8,-20)；近景里同锚点会误现
-##（charge）或落到屏外（storage），所以进场景切回楼顶 (26,16,-30)。
-## 锚点是呈现锚点、随场景切，楼体本身不动。探针四场景矩阵（probe4）：
-## (17,8,-20)：总览可见 (724,434)、charge 误现、storage 屏外；
-## (26,16,-30)：总览藏、charge 藏、storage ABC 终态屏内可见。
-## 在每次切场景的入口调用（_enter_instant/_enter_frozen/enter_scene/
-## exit_scene），150ms 内下一轮 _update 即按新锚点重排。
-func _apply_c3_anchor(overview: bool) -> void:
-	for d in labels.defs:
-		if String(d["text"]) == "三号教学楼":
-			var a := Vector3(17, 8, -20) if overview else Vector3(26, 16, -30)
-			d["anchor"] = a
-			(d["label"] as Label3D).position = a
-			return
-
-## 一号教学楼标签锚点按场景分（F1 取景代价修补，F3 同模式）：总览是 18 标签密排地图，
-## 楼顶原锚点 (-56,21,-30) 在总览屏上九档全堵死，改用屋顶北缘高位 (-53,23,-37)；
-## 近景里同锚点会偏离楼顶（pv 场景一号楼是主角），所以进场景切回楼顶 (-56,21,-30)。
-## 锚点是呈现锚点、随场景切，楼体本身不动。探针（probe_bldA_real / probe_bldA_fine，
-## 用完已删）：(-53,23,-37) 总览可见 (630,316)，仅二号教学楼 +44→+88，
-## 其余 16 条原地不动；(-52,21,-30) 等仍藏、北侧/西侧低位锚点 occ=true。
-## 在每次切场景的入口调用（与 _apply_c3_anchor 同处）。
-func _apply_bldA_anchor(overview: bool) -> void:
-	for d in labels.defs:
-		if String(d["text"]) == "一号教学楼":
-			var a := Vector3(-53, 23, -37) if overview else Vector3(-56, 21, -30)
-			d["anchor"] = a
-			(d["label"] as Label3D).position = a
-			return
 
 ## 冻结帧：总览 → 目标机位的飞行在进度 u 处定格（内景取第一段：总览 → 楼前）。
 func _enter_frozen(key: String, u: float) -> void:
-	_apply_c3_anchor(key == "overview")
-	_apply_bldA_anchor(key == "overview")
 	if key == "overview":
 		_snap_to(scenes_data["overview"]["cam"])
 		_transformer_closeup = false # 冻结帧走总览正常机位，不用近景藏弧线
@@ -450,15 +397,13 @@ func _enter_instant(key: String) -> void:
 	# _enter_instant("storage") 即复现：机位回到配电房）。
 	_pending_entry = ""
 	_pending_exit = false
-	_apply_c3_anchor(key == "overview")
-	_apply_bldA_anchor(key == "overview")
 	if key == "overview":
 		if _close_cam:
-			# 变压器近景（T2，?close=1）：东南侧高处俯视箱体中心 (74, 2.0, −30)，
+			# 变压器近景（T2，?close=1）：东南侧高处俯视箱体中心 (140, 2.0, 38)，
 			# dist 14m、az 0.73、el 0.29（与 ov-transformer.py 渲染机位同款）；
 			# 围栏 7.5×5.5m、绝缘子顶 5.43m 全入框。总览无 limits：近拍改用
 			# 放宽副本（同储能 close=1 模式），否则 rig._process 会把 dist 钳回 95m。
-			_snap_to({"az": 0.73, "el": 0.29, "dist": 14.0, "target": [74.0, 2.0, -30.0]})
+			_snap_to({"az": 0.73, "el": 0.29, "dist": 14.0, "target": [140.0, 2.0, 38.0]})
 			rig.set_limits({"dist": [3.0, 36.0], "el": [0.08, 1.15]})
 			rig.arm_limits(true)
 			# 近景藏 V2G 弧线：弧线远段（贝塞尔后半程贴近储能站一侧）在该机位下
@@ -473,7 +418,7 @@ func _enter_instant(key: String) -> void:
 	var sc: Dictionary = scenes_data["scenes"][key]
 	_show_panel_for(key)
 	if key == "classroom":
-		campus.set_host_visible("bldA", false)
+		campus.set_host_visible("haoxue", false)
 		cls_interior.visible = true
 	elif key == "dist":
 		campus.set_host_visible("dist", false)
@@ -486,11 +431,11 @@ func _enter_instant(key: String) -> void:
 	elif key == "pv":
 		pv_detail.visible = true
 	if key == "storage" and _close_cam:
-		# 柜面近拍：正对 3 台电池柜前脸（世界 x 61.6–64.8、前脸 z −29.5），
-		# 流光点 z −29.42、球后缘 −29.50 恰贴柜面。dist 5m、目标柜面中心 (63.2, 1.4, −29.4)；
+		# 柜面近拍：正对 3 台电池柜前脸（世界 x 105.6–108.8、前脸 z 38.5），
+		# 流光点 z 38.58、球后缘 38.50 恰贴柜面。dist 5m、目标柜面中心 (107.2, 1.4, 38.6)；
 		# limits 的 dist 下限 8m 会把机位钳回 8m，近拍改用放宽的副本
 		#（只改运行时 limits，不动 data/scenes.json）。
-		_snap_to({"az": 0.0, "el": 0.18, "dist": 5.0, "target": [63.2, 1.4, -29.4]})
+		_snap_to({"az": 0.0, "el": 0.18, "dist": 5.0, "target": [107.2, 1.4, 38.6]})
 		var lim: Dictionary = (sc.get("limits", {}) as Dictionary).duplicate(true)
 		lim["dist"] = [3.0, 36.0]
 		rig.set_limits(lim)
@@ -522,7 +467,7 @@ func _scene_cam(key: String) -> Dictionary:
 func _restore_scene_state() -> void:
 	# 恢复所有宿主楼体、藏起内景、关闭外壳半透明
 	_transformer_closeup = false # 离开近景机位：弧线门控回到按场景判定
-	for id in ["bldA", "dist"]:
+	for id in ["haoxue", "dist"]:
 		campus.set_host_visible(id, true)
 	cls_interior.visible = false
 	dist_interior.visible = false
@@ -554,8 +499,6 @@ func enter_scene(key: String) -> void:
 		return
 	if not scenes_data["scenes"].has(key):
 		return
-	_apply_c3_anchor(false)
-	_apply_bldA_anchor(false)
 	# 从一个场景直切另一个：先恢复上一个场景的剖切，避免两套内景叠加
 	_restore_scene_state()
 	_pending_entry = ""
@@ -593,7 +536,7 @@ func _on_entry_phase2(key: String) -> void:
 func _finish_entry(key: String) -> void:
 	# 飞行被用户拖动打断时直接完成剖切并落到内景机位，避免停在实心楼体里贴墙
 	if key == "classroom":
-		campus.set_host_visible("bldA", false)
+		campus.set_host_visible("haoxue", false)
 		cls_interior.visible = true
 	elif key == "dist":
 		campus.set_host_visible("dist", false)
@@ -611,8 +554,6 @@ func _on_landed(key: String) -> void:
 
 func exit_scene() -> void:
 	_transformer_closeup = false # 回总览正常机位：弧线重新按场景判定
-	_apply_c3_anchor(true)
-	_apply_bldA_anchor(true)
 	if active_scene == "" and not _pending_exit:
 		rig.fly_to(scenes_data["overview"]["cam"], 1000)
 		_play_veil(1000)
@@ -741,7 +682,7 @@ func _update_visuals(st: Dictionary, delta: float) -> void:
 	# 旧版 chg_detail 常驻可见、每帧都更新，进储能/光伏/教室/配电房内景
 	# 也照画——run 45232401156 的 02-storage.png 里斜穿柜体的那束橙色
 	# 细线 + 黄色球就是它（charge_detail.gd：0.12m 细基线 + r0.22 橙色
-	# #fb923c 流光点，从 (44,2,76) 贝塞尔到 (64,3,−30)，终点正在储能柜），
+	# #fb923c 流光点，从 (44,2,76) 贝塞尔到 (108,3,38)，终点正在储能柜），
 	# 不是阳光光尘：阳光光尘只在 pv_detail 里（储能场景 pv_detail.visible
 	# = false，且光尘是 GPUParticles3D 粒子，与储能图里的细线形态完全不同）。总览保留弧线（_setup_interiors 注释的
 	# 原设计意图：总览可见跨校园能量流），充电区保留，内景不再画。
