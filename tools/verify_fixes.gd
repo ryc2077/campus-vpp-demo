@@ -1664,15 +1664,21 @@ func _process(_delta: float) -> bool:
 						continue
 					if String(_mi17.name).begins_with("s3t_tree"):
 						_tree_pts17.append(Vector2(_mi17.global_position.x, _mi17.global_position.z))
-					var _lm17 := _mi17.get_active_material(0) as StandardMaterial3D
-					if _lm17 != null and String(_lm17.resource_name).contains("Leaf"):
-						var _lid17 := _lm17.get_instance_id()
-						if _leaf_seen17.has(_lid17):
-							continue
-						_leaf_seen17[_lid17] = true
-						_leaf_n17 += 1
-						if _lm17.metallic > 0.05 or _lm17.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA or _lm17.albedo_texture == null:
-							_leaf_bad17 += str(_lm17.resource_name) + " metal=" + str(_lm17.metallic) + " transp=" + str(_lm17.transparency) + " tex=" + str(_lm17.albedo_texture != null) + " "
+					# 叶材质在多面网格的 1 面起（0 面是树干/树皮；GLB 实查：
+					# s3t_tree2：0 面 Trunk、1 面 Leaf.003；门廊灌木：1 面
+					# Leaf_Cluster_2_Summer_Mat、2 面 Leaf_Cluster_1_Mat），
+					# 只查 0 面永远找不到（run 47372695608 leaf_mats=0 的根因）。
+					if _mi17.mesh != null:
+						for _si17 in range(_mi17.mesh.get_surface_count()):
+							var _lm17 := _mi17.get_active_material(_si17) as StandardMaterial3D
+							if _lm17 != null and String(_lm17.resource_name).contains("Leaf"):
+								var _lid17 := _lm17.get_instance_id()
+								if _leaf_seen17.has(_lid17):
+									continue
+								_leaf_seen17[_lid17] = true
+								_leaf_n17 += 1
+								if _lm17.metallic > 0.05 or _lm17.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA or _lm17.albedo_texture == null:
+									_leaf_bad17 += str(_lm17.resource_name) + " metal=" + str(_lm17.metallic) + " transp=" + str(_lm17.transparency) + " tex=" + str(_lm17.albedo_texture != null) + " "
 				_chk("fix2-7：树节点 ≥400 棵（修前 511）", _tree_pts17.size() >= 400, str(_tree_pts17.size()))
 				var _nn17: Array[float] = []
 				var _close17 := 0
@@ -1695,21 +1701,48 @@ func _process(_delta: float) -> bool:
 				_chk("fix2-7：树中位间距 ≥5.0m（修前 4.16m，冠重叠成团）", _nn_med17 >= 5.0, "median=" + str(snappedf(_nn_med17, 0.01)))
 				_chk("fix2-7：间距 <3m 的树 ≤25%（修前 37%）", _close_frac17 <= 0.25, str(snappedf(_close_frac17, 0.01)))
 				_chk("fix2-7：叶材质 metallic≈0、非 ALPHA 混合、带贴图（树是绿的回归）", _leaf_n17 >= 1 and _leaf_bad17 == "", "leaf_mats=" + str(_leaf_n17) + " " + _leaf_bad17)
-				# 地面绿不惨白回归：总览地面材质 G>R（S3_Ground 旧值 (0.076,0.125,0.032)）。
-				var _gnd_ok17 := false
+				# 地面绿不惨白回归：S3_Ground 颜色在 grass_noise_512 贴图里，
+				# albedo_color 恒白 (1,1,1)，拿它判 G>R 永远失败（run 47372695608
+				# 的根因）；改采贴图像素 8×8 均色判 G>R。
+				var _gnd_found17 := false
+				var _gnd_ok17 := true
 				var _gnd_detail17 := ""
+				var _gnd_seen17 := {}
 				for _n17 in _on17:
 					var _mi17 := _n17 as MeshInstance3D
 					if _mi17 == null:
 						continue
 					var _gm17 := _mi17.get_active_material(0) as StandardMaterial3D
 					if _gm17 != null and String(_gm17.resource_name).contains("Ground"):
-						_gnd_ok17 = true
-						var _gc17: Color = _gm17.albedo_color
-						if _gc17.g <= _gc17.r:
+						var _gid17 := _gm17.get_instance_id()
+						if _gnd_seen17.has(_gid17):
+							continue
+						_gnd_seen17[_gid17] = true
+						_gnd_found17 = true
+						if _gm17.albedo_texture == null:
 							_gnd_ok17 = false
-							_gnd_detail17 += str(_gm17.resource_name) + "=" + str(_gc17) + " "
-				_chk("fix2 回归：总览地面材质 G>R（绿地不惨白）", _gnd_ok17, _gnd_detail17)
+							_gnd_detail17 += str(_gm17.resource_name) + "=无贴图 "
+							continue
+						var _gimg17 := _gm17.albedo_texture.get_image()
+						if _gimg17 == null or _gimg17.get_width() <= 0 or _gimg17.get_height() <= 0:
+							_gnd_ok17 = false
+							_gnd_detail17 += str(_gm17.resource_name) + "=贴图无像素 "
+							continue
+						var _gr17 := 0.0
+						var _gg17 := 0.0
+						var _gn17 := 0
+						for _gy17 in range(8):
+							for _gx17 in range(8):
+								var _gp17: Color = _gimg17.get_pixel(int((_gx17 + 0.5) * _gimg17.get_width() / 8.0), int((_gy17 + 0.5) * _gimg17.get_height() / 8.0))
+								_gr17 += _gp17.r
+								_gg17 += _gp17.g
+								_gn17 += 1
+						var _gmr17: float = _gr17 / maxf(1.0, float(_gn17))
+						var _gmg17: float = _gg17 / maxf(1.0, float(_gn17))
+						if _gmg17 <= _gmr17:
+							_gnd_ok17 = false
+							_gnd_detail17 += str(_gm17.resource_name) + "=贴图均色 R" + str(snappedf(_gmr17, 0.01)) + " G" + str(snappedf(_gmg17, 0.01)) + " "
+				_chk("fix2 回归：总览地面贴图均色 G>R（绿地不惨白）", _gnd_found17 and _gnd_ok17, _gnd_detail17)
 			else:
 				print("fix2-6/7-SKIP: overview-v6h.glb 未加载，草/树/地面检查跳过，CI 跑 GLB 路径")
 			print("VERIFY-SUMMARY: PASS=", _passes, " FAIL=", _fails)
@@ -1729,7 +1762,7 @@ func _process(_delta: float) -> bool:
 	var tl := _main.get_node("UI/TopBar/HBox/TimeLabel") as Label
 	_chk("TimeLabel 深色 #1e293b", _col(_label_color(tl)) == "#1e293b", _col(_label_color(tl)))
 	var wx := _main.get_node("UI/WxPill/HBox/WxLabel") as Label
-	_chk("WxLabel 深色 #1e293b", _col(_label_color(wx)) == "#1e293b", _col(_label_color(wx)))
+	_chk("WxLabel 白字 #ffffff（深色描边 #0f172a，31c11072 改白字描边）", _col(_label_color(wx)) == "#ffffff", _col(_label_color(wx)))
 	var hint := _main.get_node("UI/HintLabel") as Label
 	_chk("HintLabel 深色 #1e293b", _col(_label_color(hint)) == "#1e293b", _col(_label_color(hint)))
 	_chk("HintLabel 有白描边", hint.get_theme_color("font_outline_color").a > 0.5 and hint.get_theme_constant("outline_size") >= 4, "outline=" + str(hint.get_theme_constant("outline_size")))
@@ -1919,9 +1952,11 @@ func _process(_delta: float) -> bool:
 	_chk("界面文字无 DC→AC 箭头", main_src.find("DC→AC") < 0, "")
 	_chk("逆变器状态改文字 DC 转 AC", main_src.find("DC 转 AC") >= 0, "")
 	# ---- 本轮三处修复：储能风扇高度 / 雨天阳光光尘 / 雨天 V2G 弧线 ----
+	# 风扇已按 v6h-fix2-1 平放（storage_interior.gd）：hub 为 r0.20、高 0.10
+	# 的平放小圆盘，中心 (1.95, 2.605, 0)；叶片为 (0.34, 0.03, 0.10) 平放盒，
+	# 中心 (1.95, 2.675, 0)。旧竖盘口径（中心 y 3.105、hub r0.55、X 2.4、
+	# Z 0.32 / 叶片 Z 0.40）已随 fix2-1 作废，断言按平放口径重写。
 	var sto = _main.sto_interior
-	_chk("储能风扇中心 y=3.105（盘底 2.555=柜顶 2.55+0.005）", sto != null and absf(sto.fan.position.y - 3.105) < 0.001, str(sto.fan.position.y) if sto != null else "null")
-	_chk("储能风扇盘底 2.555m", sto != null and absf((sto.fan.position.y - 0.55) - 2.555) < 0.001, str(sto.fan.position.y - 0.55) if sto != null else "null")
 	# ---- GLB 对齐修补：风扇 X / 流光点 / 检修灯带（storage.glb 实测）----
 	var sto_hub: MeshInstance3D = null
 	var sto_strip: MeshInstance3D = null
@@ -1929,14 +1964,16 @@ func _process(_delta: float) -> bool:
 		for ch in sto.get_children():
 			if ch is MeshInstance3D:
 				var mi := ch as MeshInstance3D
-				if mi.mesh is CylinderMesh and absf((mi.mesh as CylinderMesh).top_radius - 0.55) < 0.001:
+				if mi.mesh is CylinderMesh and absf((mi.mesh as CylinderMesh).top_radius - 0.2) < 0.001:
 					sto_hub = mi
 				if mi.mesh is BoxMesh and (mi.mesh as BoxMesh).size.is_equal_approx(Vector3(8.0, 0.08, 0.3)):
 					sto_strip = mi
-	_chk("风扇盘中心 X=2.4（GLB PCS 柜中心）", sto_hub != null and absf(sto_hub.position.x - 2.4) < 0.001, str(sto_hub.position.x) if sto_hub != null else "null")
-	_chk("风扇盘东缘 2.95 在 GLB 壳东墙 4.3 内", sto_hub != null and sto_hub.position.x + 0.55 < 4.3, str(sto_hub.position.x + 0.55) if sto_hub != null else "null")
-	_chk("风扇盘 Z 0.26–0.38 与 GLB PCS_FanDisc（Z≤0.2）留隙", sto_hub != null and absf(sto_hub.position.z - 0.32) < 0.001, str(sto_hub.position.z) if sto_hub != null else "null")
-	_chk("风扇叶片 Z 0.31–0.49 在柜前脸 0.5 内", sto != null and absf(sto.fan.position.z - 0.40) < 0.001, str(sto.fan.position.z) if sto != null else "null")
+	_chk("储能风扇叶片中心 y=2.675（平放：盘顶 2.655+0.015+0.005）", sto != null and absf(sto.fan.position.y - 2.675) < 0.001, str(sto.fan.position.y) if sto != null else "null")
+	_chk("储能风扇盘底 2.555m（hub 中心 2.605−高 0.10/2，柜顶 2.55+0.005）", sto_hub != null and absf((sto_hub.position.y - 0.05) - 2.555) < 0.001, str(sto_hub.position.y - 0.05) if sto_hub != null else "null")
+	_chk("风扇盘中心 X=1.95（平放小盘，避让 GLB 自带风扇 X 2.2–2.6）", sto_hub != null and absf(sto_hub.position.x - 1.95) < 0.001, str(sto_hub.position.x) if sto_hub != null else "null")
+	_chk("风扇盘东缘 2.15 在 GLB 壳东墙 4.3 内", sto_hub != null and sto_hub.position.x + 0.2 < 4.3, str(sto_hub.position.x + 0.2) if sto_hub != null else "null")
+	_chk("风扇盘 Z=0.0（X 向与 GLB PCS 风扇留隙：盘 X 1.75–2.15）", sto_hub != null and absf(sto_hub.position.z) < 0.001, str(sto_hub.position.z) if sto_hub != null else "null")
+	_chk("风扇叶片 Z=0.0（平放盘面内，扫掠半径 0.177<0.20）", sto != null and absf(sto.fan.position.z) < 0.001, str(sto.fan.position.z) if sto != null else "null")
 	var dot_xs := {}
 	var dot_ok: bool = sto != null and sto.flow_dots.size() == 9
 	if dot_ok:
@@ -2131,7 +2168,7 @@ func _process(_delta: float) -> bool:
 	_chk("雨丝：雨天 alpha 0.85（修前 0.7）", absf(_rc.a - 0.85) < 0.001, str(_rc.a))
 	_chk("雨丝：雨天颜色压深蓝灰 #b2cceb（亮背景下有对比，修前近白）", _col(_rc) == "#b2cceb", _col(_rc))
 	_main.call("set_weather", "storm")
-	_chk("雨丝：暴雨 2800 粒 > 雨天 1800（强度顺序不变）", _wx.rain.amount == 2800, str(_wx.rain.amount))
+	_chk("雨丝：暴雨 2200 粒 > 雨天 1800（强度顺序不变，窄幅修复 #4a：2800→2200）", _wx.rain.amount == 2200, str(_wx.rain.amount))
 	_chk("雨丝：暴雨丝仍 0.12×1.6m（暴雨原样未动）", _wx.rain_quad.size.is_equal_approx(Vector2(0.12, 1.6)), str(_wx.rain_quad.size))
 	_chk("雨丝：暴雨颜色仍近白 #dbf0ff（原样未动）", _col(_wx.rain_dm.albedo_color) == "#dbf0ff", _col(_wx.rain_dm.albedo_color))
 	_main.call("set_weather", "sunny")
