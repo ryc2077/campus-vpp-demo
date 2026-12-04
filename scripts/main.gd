@@ -723,7 +723,11 @@ func _refresh_panel() -> void:
 			# #dc2626 红条就是这根面板 ProgressBar，不是保留线条。
 			# 保留线仍是独立元素：条下红字 Label + 图表里红色虚线，不另画条。
 			panel.set_live([
-				["储能 SOC", "%d%% · %s / 215 kWh" % [int(round(float(st["soc"]) * 100.0)), _fmt_num(_blur10(float(st["soc"]) * 215.0))]],
+				# 储能 SOC 显示值钳制到容量（2026-12-04 窄幅修复 #8）：_blur10(215)=220，
+				# SOC 100% 时面板曾写“100% · 220 / 215 kWh”，自相矛盾。仿真本身已在
+				# sim_engine 里把 SOC 钳在 [保留线, 1.0]，绝不会算出 220，这是纯显示
+				# 问题：只钳显示值，不动仿真与数字口径（容量仍是 215 kWh）。
+				["储能 SOC", "%d%% · %s / 215 kWh" % [int(round(float(st["soc"]) * 100.0)), _fmt_num(minf(_blur10(float(st["soc"]) * 215.0), 215.0))]],
 				["应急保留线（红区）", "55.61% · 120 kWh"],
 				["当前状态", ("放电 %d kW" % int(round(b))) if b > 1.0 else (("充电 %d kW" % int(round(-b))) if b < -1.0 else "待机")],
 				["散热风扇", "高速运转" if absf(b) > 1.0 else "低速待机"],

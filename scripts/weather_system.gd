@@ -231,9 +231,11 @@ func set_weather(key: String) -> void:
 		rain_quad.size = Vector2(0.15, 1.9)
 		rain_dm.albedo_color = Color(0.70, 0.80, 0.92, 0.85)
 	elif key == "storm":
-		rain.amount = 2800
+		# 暴雨总览太暗修补（2026-12-04 窄幅修复 #4a）：雨量 2800→2200 粒、
+		# 雨丝 alpha 0.7→0.55，减雨幕遮挡；仍明显密于雨天（1800 粒）。
+		rain.amount = 2200
 		rain_quad.size = Vector2(0.12, 1.6)
-		rain_dm.albedo_color = Color(0.86, 0.94, 1.0, 0.7)
+		rain_dm.albedo_color = Color(0.86, 0.94, 1.0, 0.55)
 	rain_mat.gravity = Vector3(0, -82, 0) if key == "storm" else Vector3(0, -55, 0)
 	if rain.emitting:
 		rain.restart()
@@ -351,8 +353,11 @@ func update_frame(hour: float, delta: float) -> void:
 			sky_e = 0.48
 			gnd_e = 0.35
 		"storm":
-			sky_e = 0.50
-			gnd_e = 0.36
+			# 暴雨提亮（2026-12-04 窄幅修复 #4a）：sky/ground 0.50/0.36→0.53/0.40。
+			# 09:00 验算：太阳 (0.15+0.80*0.581)*0.5325*0.58≈0.19（雨天约 0.26、
+			# 阴天约 0.43），仍是最暗档；天光只从“死黑”抬到“看得见”，不改成晴天。
+			sky_e = 0.53
+			gnd_e = 0.40
 	# 昼夜系数放缓（0.15+0.85*daylight 在暴雨清晨 daylight 0.58 时把天光
 	# 压到 0.24、草地 G 只剩 49，死黑；现 0.45+0.55*daylight，暴雨清晨约 0.77）。
 	var day_f: float = 0.45 + 0.55 * daylight
@@ -374,7 +379,10 @@ func update_frame(hour: float, delta: float) -> void:
 		"rain":
 			fog_d = 0.0008
 		"storm":
-			fog_d = 0.0011
+			# 暴雨雾 0.0011→0.0008（与雨天同档）：总览 380m 处透过率
+			# exp(-0.0008*380)=0.74（之前 0.66），校园不再被雾糊没；仍厚于
+			# 阴天 0.0005，暴雨的雾感还在。
+			fog_d = 0.0008
 	env.environment.fog_density = fog_d
 	var fog_tint := Color.WHITE.lerp(Color("#9aa0a6"), (1.0 - pvf) * 0.7)
 	env.environment.fog_light_color = sky_col.lerp(fog_tint, 0.10)

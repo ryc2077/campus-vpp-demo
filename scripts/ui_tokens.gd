@@ -52,6 +52,25 @@ static func style_glass_button(b: Button) -> void:
 	b.add_theme_font_size_override("font_size", BTN_FONT_SIZE)
 
 
+## 深色玻璃上的按钮（天气胶囊专用，2026-12-04 窄幅修复 #4b）：WxPill 的液态
+## 玻璃直接糊取身后 3D 画面，暴雨/晴天总览下都是深灰绿底，旧的深色字
+## #1e293b 压深底基本读不出（07 图实测）。改白字 + 深色描边：白字在深底上
+## 对比度约 5:1 以上；4px 深色描边保证亮底（如晴天亮绿草地糊出的浅底）下
+## 也不糊字。激活态仍是深绿胶囊 + 白字，与浅色版一致。场景栏走实色底，
+## 继续用 style_glass_button，不动。
+static func style_glass_button_dark(b: Button) -> void:
+	b.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
+	b.add_theme_stylebox_override("hover", _flat(Color(1, 1, 1, 0.18), RADIUS_GLASS))
+	b.add_theme_stylebox_override("pressed", _flat(ACCENT, RADIUS_GLASS))
+	b.add_theme_stylebox_override("focus", _focus_ring(RADIUS_GLASS))
+	b.add_theme_color_override("font_color", Color.WHITE)
+	b.add_theme_color_override("font_hover_color", Color.WHITE)
+	b.add_theme_color_override("font_pressed_color", Color.WHITE)
+	b.add_theme_color_override("font_outline_color", Color("#0f172a"))
+	b.add_theme_constant_override("outline_size", 4)
+	b.add_theme_font_size_override("font_size", BTN_FONT_SIZE)
+
+
 ## 实色按钮：白底 + 细描边，hover 浅灰，激活态与玻璃按钮同款深绿 + 白字。
 static func style_solid_button(b: Button) -> void:
 	b.add_theme_stylebox_override("normal", _flat(Color.WHITE, RADIUS_SOLID, BORDER, 1))

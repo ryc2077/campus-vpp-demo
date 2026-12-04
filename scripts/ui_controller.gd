@@ -76,7 +76,9 @@ func _ready() -> void:
 	for key in ["sunny", "cloudy", "overcast", "rain", "storm"]:
 		var b: Button = get_node("%Wx" + key.capitalize())
 		_wx_buttons[key] = b
-		_style_glass_button(b)
+		# 天气胶囊是深色液态玻璃（糊取身后 3D 画面），用深底版白字样式；
+		# 场景栏走实色底，仍用浅色版（见 _style_glass_button）。
+		UITokens.style_glass_button_dark(b)
 		_springs.attach(b)
 		b.pressed.connect(func() -> void: weather_selected.emit(key))
 	for key in ["overview", "pv", "storage", "classroom", "charge", "dist"]:

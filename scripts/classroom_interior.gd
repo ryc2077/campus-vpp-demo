@@ -117,7 +117,12 @@ func _build_procedural() -> void:
 	_box(Vector3(0, 1.7, -D / 2 + 0.12), Vector3(4.6, 1.3, 0.08), _mat(Color("#2e5d43"), 0.6))
 	# 讲台
 	_box(Vector3(0, 0.5, -D / 2 + 0.9), Vector3(2.0, 1.0, 0.7), _mat(Color("#8a6f4d")))
-	# 课桌椅：6 排 × 4 列，朝北
+	# 课桌椅：6 排 × 4 列，朝北。2026-12-04 窄幅修复 #5：旧版桌子是两块通长
+	# 侧板（0.06×0.5×0.5，整块落地、看上去像实心墩子）、椅子只有一块中央
+	# 立板顶着一块平板（无椅背、无可见椅腿），720p 下读成“无腿无椅的平板
+	# 贴地”。现改 4 条独立桌腿 + 4 条独立椅腿 + 椅背；桌面高 0.70m、椅面
+	# 高 0.45m，与 GLB 教室（桌顶 y 0.67–0.70、椅面 y 约 0.40、椅背顶
+	# 0.888）同口径，风格（同色板材 + 同色椅面）不变。
 	var desk_mat := _mat(Color("#a9805a"))
 	var chair_mat := _mat(Color("#5b7186"))
 	var r := 0
@@ -126,11 +131,20 @@ func _build_procedural() -> void:
 		while c < 4:
 			var x := -3.3 + c * 2.2
 			var z := -1.6 + r * 1.05
-			_box(Vector3(x, 0.45, z), Vector3(1.1, 0.08, 0.55), desk_mat)
-			_box(Vector3(x - 0.45, 0.25, z), Vector3(0.06, 0.5, 0.5), desk_mat)
-			_box(Vector3(x + 0.45, 0.25, z), Vector3(0.06, 0.5, 0.5), desk_mat)
-			_box(Vector3(x, 0.4, z + 0.55), Vector3(0.95, 0.07, 0.45), chair_mat)
-			_box(Vector3(x, 0.2, z + 0.55), Vector3(0.08, 0.4, 0.4), chair_mat)
+			# 桌面：1.1×0.55，顶面 y 0.74、底面 y 0.66（中心 0.70）
+			_box(Vector3(x, 0.70, z), Vector3(1.1, 0.08, 0.55), desk_mat)
+			# 桌腿：4 条 0.06 方柱，y 0–0.66（中心 0.33），内收于桌面四角
+			for lx in [-0.48, 0.48]:
+				for lz in [-0.22, 0.22]:
+					_box(Vector3(x + lx, 0.33, z + lz), Vector3(0.06, 0.66, 0.06), desk_mat)
+			# 椅面：0.95×0.45，顶面 y 0.485、底面 y 0.415（中心 0.45）
+			_box(Vector3(x, 0.45, z + 0.55), Vector3(0.95, 0.07, 0.45), chair_mat)
+			# 椅腿：4 条 0.05 方柱，y 0–0.42（中心 0.21）
+			for lx in [-0.40, 0.40]:
+				for lz in [0.38, 0.72]:
+					_box(Vector3(x + lx, 0.21, z + lz), Vector3(0.05, 0.42, 0.05), chair_mat)
+			# 椅背：0.9 宽 × 0.46 高 × 0.04 厚，y 0.45–0.91，立在椅面南沿
+			_box(Vector3(x, 0.68, z + 0.75), Vector3(0.9, 0.46, 0.04), chair_mat)
 			c += 1
 		r += 1
 	# 2 台空调（北墙两侧，美的 KFR-120LW 柜机示意为壁挂分体）
