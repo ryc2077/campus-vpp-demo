@@ -28,33 +28,36 @@ func _box(pos: Vector3, size: Vector3, mat: Material) -> MeshInstance3D:
 	return mi
 
 func _build() -> void:
-	# PCS 风扇（立式圆盘 + 叶片）
-	# 高度换算（Blender st-doors 实测）：柜顶 2.55m、风扇盘底 2.555m（高出柜顶 0.005m
-	# 防 z-fighting）；Godot Y = Blender Z（同原点、1:1，储能内景置于 (64,0,-30)
-	# 与柜体同原点），盘半径 0.55m，故中心 y = 2.555 + 0.55 = 3.105m，盘底恰为 2.555m。
-	# （原 y=3.4 时盘底为 2.85m，盘底偏高 0.30m；3.4-2.55=0.85m 是中心到柜顶之差。）
-	# X 对齐 GLB（storage.glb 实测）：PCS 柜局部 X 1.75–3.05，中心 2.4（原 4.6 是按
-	# 程序化 PCS 标的，盘东缘 5.15 已穿出 GLB 壳东墙 4.3）。
-	# Z 避让 GLB 自带 PCS_FanDisc（局部 X 2.2–2.6、Y 2.555–2.585、Z ±0.2，水平小盘）：
-	# 本盘竖立、盘底 2.555 与小盘顶 2.585 在 Y 上重叠 0.03m，故把盘沿 Z 前移——hub z 0.32
-	#（盘厚 0.12，Z 0.26–0.38）与小盘 Z 上缘 0.2 留 0.06m 间隙，不再相交；叶片 z 0.40
-	#（Z 0.31–0.49）仍在柜前脸 0.5 以内，不穿墙。
+	# PCS 风扇（平放小圆盘 + 叶片，2026-12-04 v6h-fix2-1 改版）：
+	# 旧款是 r0.55 立式大圆盘（中心 y 3.105，盘顶 3.655、柜顶上 1.1m），只以
+	# 一条切线贴柜顶，远看就是柜子上方飘着的黑盘（02 图；另三台电池柜顶的
+	# GLB 自带风扇都是 r0.2 平放小盘，PCS 柜顶唯独它竖着，最显眼）。
+	# 改版：盘平放贴柜顶（与 GLB 自带风扇同款式），收小到 r0.20、高 0.10，
+	# 中心 y = 2.555 + 0.05 = 2.605（盘底 2.555，柜顶 2.55 上 0.005m 防
+	# z-fighting；盘顶 2.655）。位置避让 GLB 自带 PCS 风扇（X 2.2–2.6、
+	# Y 2.555–2.60、Z ±0.2）与后侧立管（X 2.35–2.45、Y ≤2.68、Z −0.49–−0.39）：
+	# 盘中心 (1.95, 2.605, 0)，X 1.75–2.15（在顶盖 X 1.69–3.11 内，离 GLB
+	# 风扇 0.05m）、Z ±0.20（在顶盖 Z ±0.56 内）。颜色由深灰 #37424c 提亮
+	# 为 #4a5865，不再是大黑盘。叶片改平放（0.34, 0.03, 0.10），中心
+	# y = 2.655 + 0.015 + 0.005 = 2.675（底 2.66，盘顶上 0.005m），绕 Y 轴
+	# 转（update_frame 里 rotation.y）；扫掠半径 √(0.17²+0.05²)=0.177 < 0.20，
+	# 始终在盘面上方。以上尺寸均由 storage.glb 实测（TopCap Y 2.45–2.55、
+	# PCS_FanDisc/Hub/Bar、CabinetRiser_4）。
 	var hub := MeshInstance3D.new()
 	var cm := CylinderMesh.new()
-	cm.top_radius = 0.55
-	cm.bottom_radius = 0.55
-	cm.height = 0.12
+	cm.top_radius = 0.2
+	cm.bottom_radius = 0.2
+	cm.height = 0.1
 	cm.radial_segments = 16
 	hub.mesh = cm
-	hub.position = Vector3(2.4, 3.105, 0.32)
-	hub.rotation_degrees.x = 90
-	hub.material_override = _mat(Color("#37424c"), 0.4, 0.5)
+	hub.position = Vector3(1.95, 2.605, 0.0)
+	hub.material_override = _mat(Color("#4a5865"), 0.4, 0.5)
 	add_child(hub)
 	fan = MeshInstance3D.new()
 	var fm := BoxMesh.new()
-	fm.size = Vector3(0.9, 0.12, 0.18)
+	fm.size = Vector3(0.34, 0.03, 0.1)
 	fan.mesh = fm
-	fan.position = Vector3(2.4, 3.105, 0.40)
+	fan.position = Vector3(1.95, 2.675, 0.0)
 	fan.material_override = _mat(Color("#d7dde3"), 0.4, 0.5)
 	add_child(fan)
 	# 能量流光点：沿机架竖向 3 条
@@ -99,7 +102,8 @@ func _build() -> void:
 
 func update_frame(batt_kw: float, t: float, delta: float) -> void:
 	if fan != null:
-		fan.rotation.z -= delta * (9.0 if absf(batt_kw) > 1.0 else 0.6)
+		# 平放叶片绕 Y 轴转（旧竖盘绕 Z 轴）
+		fan.rotation.y -= delta * (9.0 if absf(batt_kw) > 1.0 else 0.6)
 	var col := Color("#38bdf8") if batt_kw < -1.0 else Color("#34d399")
 	for i in range(flow_dots.size()):
 		var d: MeshInstance3D = flow_dots[i]

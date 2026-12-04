@@ -655,7 +655,8 @@ func _update_visuals(st: Dictionary, delta: float) -> void:
 		var fill: MeshInstance3D = c["fill"]
 		var cur_soc := clampf(float(c["base_soc"]) + (hour - 8.0) * 0.014 - (0.10 if (bool(c["v2g"]) and float(st["ev"]) > 1.0) else 0.0), 0.08, 0.97)
 		fill.scale.x = cur_soc
-		fill.position.x = float(c["cx"]) - 3.4 * (1.0 - cur_soc) / 2.0
+		# 条长按本条 full_w（campus_builder 写入；缺省 3.4m 兼容旧条）
+		fill.position.x = float(c["cx"]) - float(c.get("full_w", 3.4)) * (1.0 - cur_soc) / 2.0
 		var fm: StandardMaterial3D = fill.material_override
 		var fcol := Color("#fb923c") if (bool(c["v2g"]) and float(st["ev"]) > 1.0) else (Color("#e2574c") if cur_soc < 0.3 else Color("#2fbf71"))
 		fm.albedo_color = fcol

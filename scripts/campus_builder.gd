@@ -17,7 +17,7 @@ var storage_shell: Array[MeshInstance3D] = []
 var storage_rack_bars: Array[MeshInstance3D] = []
 var storage_rack_tracks: Array[MeshInstance3D] = [] # SOC 条底槽：固定不动的深色轨道，填充条左锚定在槽内伸缩
 var storage_rack_bar_cx: Array[float] = [] # 填充条左锚定的基准中心 X（GLB 模式 −2.4/−0.8/0.8，回退时随 _move_soc_bars_to_proc 改写）
-var car_fills: Array[Dictionary] = [] # {fill: MeshInstance3D, base_soc, v2g}
+var car_fills: Array[Dictionary] = [] # {fill: MeshInstance3D, base_soc, v2g, cx, full_w}
 var storage_group: Node3D
 var storage_soc_group: Node3D # SOC 条组：GLB 成功时 storage_group 隐藏，条子留在组外才可见
 var storage_glb_active := false # storage.glb 已接管储能站时，程序化储能组保持隐藏
@@ -257,9 +257,12 @@ func _build_storage() -> void:
 		var bar := _box(soc_group, Vector3(-2.4 + i * 1.6, 2.2, 0.65), Vector3(1.1, 0.35, 0.15), bar_mat)
 		storage_rack_bars.append(bar)
 		storage_rack_bar_cx.append(-2.4 + i * 1.6)
-		# 风扇
-		var fan := _cyl(storage_group, Vector3(x, 4.3, 0.4), 0.55, 0.55, 0.15, _mat(Color("#d7dde3"), 0.4, 0.5), 12)
-		fan.rotation_degrees.x = 90
+		# 风扇（2026-12-04 v6h-fix2-1：旧款 r0.55 立盘竖在柜前上方 y4.3，
+		# 13 图三台柜顶各飘一块浅盘；改平放贴柜顶：盘 r0.30、高 0.15，
+		# 中心 y = 4.0 + 0.075 + 0.005 = 4.08（盘底 4.005，柜顶 4.0 上
+		# 0.005m）、Z −0.6（柜顶中心），X ±0.30 / Z ±0.30 均在柜顶
+		#（X ±1.1、Z −0.95–−0.25）内，不伸出柜面）
+		_cyl(storage_group, Vector3(x, 4.08, -0.6), 0.3, 0.3, 0.15, _mat(Color("#d7dde3"), 0.4, 0.5), 12)
 		i += 1
 	# PCS 柜：柜底 2.0-1.6=0.40 落在基座顶（0.40），旧值 1.6 时柜底 0.0 埋入基座 0.40
 	_box(storage_group, Vector3(4.6, 2.0, -1.2), Vector3(1.6, 3.2, 1.4), _mat(Color("#5b7186"), 0.45, 0.4))
@@ -296,15 +299,18 @@ func _build_charge() -> void:
 			for wz_off in [-0.95, 0.95]:
 				_cyl(g, Vector3(cx + wx_off, 0.45, wz_off), 0.35, 0.35, 0.25, wheel_mat, 16).rotation_degrees.x = 90
 		# 车顶 SOC 条（缩放 x 反映 SOC）：条底 1.84-0.09=1.75 贴合车舱顶（1.75），旧值 1.90 时条底 1.81 悬空 0.06
+		# 2026-12-04 v6h-fix2-2：条子由 3.4m 缩到 1.1m，中心落在车舱顶中点
+		#（cx-0.2，车舱 2.0m 顶段 cx-1.2–cx+0.8），条子跨度 cx-0.75–cx+0.35
+		# 全在平顶上，不再向前后悬空伸出；y=1.84 不动（S4 回退口径）。
 		var fill_mat := StandardMaterial3D.new()
 		fill_mat.albedo_color = Color("#2fbf71")
 		fill_mat.emission_enabled = true
 		fill_mat.emission = Color("#2fbf71")
 		fill_mat.emission_energy_multiplier = 0.8
-		var fill := _box(g, Vector3(cx, 1.84, 0), Vector3(3.4, 0.18, 0.3), fill_mat)
+		var fill := _box(g, Vector3(cx - 0.2, 1.84, 0), Vector3(1.1, 0.18, 0.3), fill_mat)
 		fill.scale.x = float(car["base_soc"])
-		fill.position.x = cx - 3.4 * (1.0 - float(car["base_soc"])) / 2.0
-		car_fills.append({"fill": fill, "base_soc": float(car["base_soc"]), "v2g": bool(car.get("v2g", false)), "cx": cx})
+		fill.position.x = (cx - 0.2) - 1.1 * (1.0 - float(car["base_soc"])) / 2.0
+		car_fills.append({"fill": fill, "base_soc": float(car["base_soc"]), "v2g": bool(car.get("v2g", false)), "cx": cx - 0.2, "full_w": 1.1})
 		i += 1
 
 func _build_transformer() -> void:
@@ -508,12 +514,42 @@ func _load_scene_glbs() -> void:
 ## （car_fills）是该组子节点，连带被藏；GLB 车自带车顶，无条。S4 只量条位置不量
 ## 可见，整组隐藏时也全过，故回归未被拦住。
 ## 修法：GLB 车组（ch-cars_blue/red/white，各自绕 Y 转 −90°、车身长沿全局 z）
-## 下挂与程序化条同尺寸 (3.4, 0.18, 0.3) 的条子，作车组子节点——车组局部系里
-## 条仍沿 x，仍用 main.gd _update_visuals 的 scale.x / position.x 驱动，零改动。
-## 条底 = GLB 车顶 1.375（车顶节点 y 1.125 + 网格半高 0.25，运行时由 mesh AABB 算，
-## 不写死），中心 y 1.465；程序化 car_fills 由此三条替换（仍为 3 条），回退分支不动。
+## 下挂条子，作车组子节点——车组局部系里条仍沿 x，仍用 main.gd _update_visuals
+## 的 scale.x / position.x 驱动（锚定改用每条的 full_w，见 main.gd）。
+## 2026-12-04 v6h-fix2-2 根因修正：*_roof 网格不是顶板、是整块座舱壳，
+## AABB 顶只是拱顶顶点（白 1.578/红 1.269/蓝 1.233）；3.4m 平条横跨风挡
+## 与尾部斜面，两端悬空 0.4–0.6m（charge.glb 三角形插值实测：白 0.61/
+## 红 0.46/蓝 0.52）。改法：条底仍贴 AABB 顶点（中心 y = roof_top + 0.09，
+## 与 S4 / verify phase 14 同口径，不动），条长缩到 min(1.1, 平顶脊长）、
+## 中心落在脊中点——脊长取 roof 顶点中 y ≥ 峰顶−0.05m 的 x 跨度（运行时
+## 由 mesh 顶点算，不写死；白 1.75/红 1.03/蓝 0.89m，取后条长白 1.10/
+## 红 1.03/蓝 0.89m，端部离真车顶面 ≤0.041m）。程序化 car_fills 由此三条
+## 替换（仍为 3 条），回退分支不动。
 ## 车色按 campus.json hex 认组（蓝 #3b82c4 / 红 #c4534e / 白 #d7dde3），找不到组时
 ## 警告并跳过该车（verify 的 3 条计数会拦住，不静默错挂）。
+## 车顶平顶脊（脊长，脊中点 x；mesh 局部坐标）：roof 全部表面顶点中
+## y ≥ 峰顶 −0.05m 的 x 跨度与中点，与 tools/verify_fixes.gd phase 14
+##（fix2-2）同口径。取不到顶点时回退 (2.0, 0)。
+func _roof_ridge(roof: MeshInstance3D) -> Vector2:
+	var verts := PackedVector3Array()
+	if roof.mesh != null:
+		for s in range(roof.mesh.get_surface_count()):
+			var arrs: Array = roof.mesh.surface_get_arrays(s)
+			var sv: PackedVector3Array = arrs[Mesh.ARRAY_VERTEX]
+			verts.append_array(sv)
+	if verts.is_empty():
+		return Vector2(2.0, 0.0)
+	var ymax := -1e9
+	for v in verts:
+		ymax = maxf(ymax, v.y)
+	var xmin := 1e9
+	var xmax := -1e9
+	for v in verts:
+		if v.y >= ymax - 0.05:
+			xmin = minf(xmin, v.x)
+			xmax = maxf(xmax, v.x)
+	return Vector2(xmax - xmin, (xmin + xmax) / 2.0)
+
 func _build_charge_glb_soc_bars(ch_glb: Node3D) -> void:
 	var color_key := {"#3b82c4": "blue", "#c4534e": "red", "#d7dde3": "white"}
 	var cars: Array = campus["charge"]["cars"]
@@ -533,14 +569,17 @@ func _build_charge_glb_soc_bars(ch_glb: Node3D) -> void:
 			i += 1
 			continue
 		var roof_top: float = roof.position.y + roof.mesh.get_aabb().size.y / 2.0
+		var ridge := _roof_ridge(roof)
+		var bar_len := minf(1.1, ridge.x)
+		var bar_cx := roof.position.x + ridge.y
 		var fill_mat := StandardMaterial3D.new()
 		fill_mat.albedo_color = Color("#2fbf71")
 		fill_mat.emission_enabled = true
 		fill_mat.emission = Color("#2fbf71")
 		fill_mat.emission_energy_multiplier = 0.8
-		var fill := _box(grp, Vector3(roof.position.x, roof_top + 0.09, roof.position.z), Vector3(3.4, 0.18, 0.3), fill_mat)
+		var fill := _box(grp, Vector3(bar_cx, roof_top + 0.09, roof.position.z), Vector3(bar_len, 0.18, 0.3), fill_mat)
 		fill.scale.x = float(car["base_soc"])
-		fill.position.x = roof.position.x - 3.4 * (1.0 - float(car["base_soc"])) / 2.0
-		glb_fills.append({"fill": fill, "base_soc": float(car["base_soc"]), "v2g": bool(car.get("v2g", false)), "cx": roof.position.x})
+		fill.position.x = bar_cx - bar_len * (1.0 - float(car["base_soc"])) / 2.0
+		glb_fills.append({"fill": fill, "base_soc": float(car["base_soc"]), "v2g": bool(car.get("v2g", false)), "cx": bar_cx, "full_w": bar_len})
 		i += 1
 	car_fills = glb_fills
