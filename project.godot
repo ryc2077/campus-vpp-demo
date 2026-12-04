@@ -14,7 +14,7 @@ config_version=5
 config/name="Campus VPP Demo"
 config/description="苏州大学附属中学 · 校园虚拟电厂仿真 Demo（Godot 重写版）"
 run/main_scene="res://scenes/main.tscn"
-config/features=PackedStringArray("4.4", "GL Compatibility")
+config/features=PackedStringArray("4.4", "Forward Plus")
 config/icon="res://icon.svg"
 
 [display]
@@ -36,8 +36,15 @@ pointing/emulate_touch_from_mouse=true
 
 [rendering]
 
-renderer/rendering_method="gl_compatibility"
+# 2026-12-05 00:47 用户改方向：渲染拉满、做 exe + Mac 同步，验收不再是 Web。
+# GL Compatibility 是为浏览器留的（阴影开即洗白地面，探针已证伪）；本地
+# exe/Mac 走 Forward+：真实阴影、MSAA 8x、各向异性 16x 全开。
+# 注意：Web 导出要求 GL Compatibility，切 Forward+ 后 Web 预设不再可用；
+# 全部 F4/探针颜色锚点是在 Compatibility 下标定的，Forward+ 下需重定基线
+#（见 tools/verify_fixes.gd 的 shadow-off 锁与地面 SPEC，需验证线同步更新）。
+renderer/rendering_method="forward_plus"
 renderer/rendering_method.mobile="gl_compatibility"
 textures/vram_compression/import_etc2_astc=true
-anti_aliasing/quality/msaa_3d=2
+textures/default_filters/anisotropic_filtering_level=4
+anti_aliasing/quality/msaa_3d=3
 environment/defaults/default_clear_color=Color(0.553, 0.788, 0.941, 1)

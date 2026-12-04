@@ -10,6 +10,10 @@ extends RefCounted
 
 const SCENES := {
 	"overview": "res://assets/models/scenes/overview-v6h.glb",
+	# 草丛拆分（2026-12-05 画质线 fix3）：12862 丛草的节点 JSON 占 ~2.81MB，
+	# 主 GLB 40.38MB 超 39MB 入仓上限；草单独出 overview-v6h-grass.glb，
+	# 与主 GLB 同坐标系、挂同一原点（campus_builder 里随 overview 一起挂）。
+	"grass": "res://assets/models/scenes/overview-v6h-grass.glb",
 	"pv": "res://assets/models/scenes/pv.glb",
 	"storage": "res://assets/models/scenes/storage.glb",
 	"classroom": "res://assets/models/scenes/classroom.glb",

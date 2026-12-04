@@ -486,6 +486,10 @@ func _load_scene_glbs() -> void:
 			set_host_visible(id, false)
 		for arr in pv_arrays.values():
 			(arr as Node3D).visible = false # 光伏板已由导出线做到 overview-v6h.glb 里，不留程序化阵列重叠
+	# 草丛拆分（2026-12-05 画质线 fix3）：草单独出 overview-v6h-grass.glb，
+	# 与主 GLB 同坐标系、挂同一原点；加载失败时草坪只是变稀疏，不影响主场景
+	#（程序化总览里本来就没有草丛回退件，地面仍是程序化草坪底色）。
+	GlbLoader.attach(self, "grass", "OverviewGrassGLB")
 	# 储能站（旧全局坐标，Blender 中心 (64,30)；新位 (108,38)：经 (44,0,68)
 	# 偏移节点平移 +44/+68；含拼装补的半透明壳体）
 	var st_offset := Node3D.new()

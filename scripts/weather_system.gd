@@ -289,10 +289,11 @@ func update_frame(hour: float, delta: float) -> void:
 	# 暴雨会再暗一点（本就偏暗，属可接受的情景对比）。
 	# R2-T7 灯光自然化（2026-11-24，用户：灯光太假、光照要自然）：
 	# 诊断（run9 目视 00/06/07/11 + 探针逐档量测）：
-	#  1. 太阳阴影关（main.tscn Sun shadow_enabled=false）且 F4 探针证实
-	#     GL Compatibility 下开阴影反把地面洗白（平色地面 G 156→226 截顶，
-	#     bias/ortho/maxdist/blur 全测无效），阴影必须保持关闭（verify 有锁）。
-	#     层次改由"直射/天光比"补：晴天太阳抬、天光压，楼体向阳面与背阴面
+	#  1. 太阳阴影已开（Forward+，2026-12-05 画质轮：main.tscn Sun
+	#     shadow_enabled=true，PSSM 4 分割、420m；verify 有锁）。F4 探针
+	#     “开阴影洗白地面”（平色地面 G 156→226 截顶，bias/ortho/maxdist/blur
+	#     全测无效）只在 GL Compatibility 下成立，已过期、仅作历史记录；
+	#     Forward+ 的阴影路径不洗白地面。层次改由"直射/天光比"补：晴天太阳抬、天光压，楼体向阳面与背阴面
 	#     拉开（探针双墙比 1.15→目标 ≥1.30）；阴雨天反过来，天光主导、本就该平。
 	#  2. 天光能量之前是常量：ProceduralSkyMaterial sky/ground energy 默认
 	#     1.0 全天气、全时刻不变，只有太阳随天气变——雨/暴雨只剩"整体加灰
@@ -366,8 +367,9 @@ func update_frame(hour: float, delta: float) -> void:
 	# F4 后续（2026-11-24，探针证实）：天光能量这档对 SKY 天光源不起作用
 	# （ambient_light_energy 在 GL Compatibility 下 0↔2 渲染分毫不差；
 	# 真正的天光强度由 ProceduralSkyMaterial 的 sky/ground energy 控制），
-	# 此处数值保留只为不扰动其他天气档。地面偏淡的残留根因是太阳阴影
-	# （见 scenes/main.tscn：Sun shadow_enabled=false），不在此改。
+	# 此处数值保留只为不扰动其他天气档。F4“地面偏淡的残留根因是太阳阴影”
+	# 的结论只在 GL Compatibility 下成立（见 scenes/main.tscn：Sun
+	# shadow_enabled=true，Forward+ 下阴影已开、不再洗白），不在此改。
 	env.environment.ambient_light_energy = 0.12 + 0.16 * daylight
 	# R2-T7：雾密度随天气加厚；雾色 tint 由白 → 灰（雨/暴雨远景不再漂蓝）。
 	var fog_d := 0.0002

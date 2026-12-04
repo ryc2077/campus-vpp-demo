@@ -1812,12 +1812,17 @@ func _process(_delta: float) -> bool:
 	# F4 的 SPEC 锚点。tonemap_mode 0 = LINEAR。
 	_chk("R2-T7：色调映射 LINEAR（ACES 探针证伪，全帧提亮破 SPEC）", wsys2.env.environment.tonemap_mode == Environment.TONE_MAPPER_LINEAR, str(wsys2.env.environment.tonemap_mode))
 	var sun2 = _main.get_node("Sun") as DirectionalLight3D
-	# F4 根因（2026-11-24，探针证实）：太阳开阴影时地面被洗白。最小对照
-	# （平色地面 #4F9D43、同一环境/太阳/机位）：阴影关 (75,156,87) 近反照率，
-	# 阴影开 (99,226,121)，G 直顶 226；草地 #69B45D：阴影关 (95,177,111) 近
-	# SPEC #69B45E，阴影开 (128,255,156)。bias/ortho/maxdist/blur 全测过均
-	# 无变化，shadow_normal_bias=0 也只到 (78,191,105)。阴影必须保持关闭。
-	_chk("sun shadows off (F4: shadow path washes ground)", sun2 != null and not sun2.shadow_enabled, "shadow=" + str(sun2.shadow_enabled if sun2 != null else "no-sun"))
+	# 阴影必须开启（Forward+，2026-12-05 画质轮）：渲染器已由 gl_compatibility
+	# 改为 forward_plus（project.godot），太阳阴影开、PSSM 4 分割、420m 全覆盖
+	#（scenes/main.tscn）。Forward+ 的阴影路径不洗白地面，F4 的旧锁失效。
+	# --- F4 探针数据（2026-11-24），已过期、仅限 GL Compatibility，作历史记录保留 ---
+	# 当时探针证实：太阳开阴影时地面被洗白。最小对照（平色地面 #4F9D43、
+	# 同一环境/太阳/机位）：阴影关 (75,156,87) 近反照率，阴影开 (99,226,121)，
+	# G 直顶 226；草地 #69B45D：阴影关 (95,177,111) 近 SPEC #69B45E，阴影开
+	# (128,255,156)。bias/ortho/maxdist/blur 全测过均无变化，
+	# shadow_normal_bias=0 也只到 (78,191,105)。该结论只在 Compatibility
+	# 的阴影路径下成立；Forward+ 下开阴影不再洗白，旧锁“阴影必须保持关闭”作废。
+	_chk("sun shadows on (Forward+: real shadows, PSSM 4 splits, 420m)", sun2 != null and sun2.shadow_enabled and sun2.directional_shadow_mode == DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS and absf(sun2.directional_shadow_max_distance - 420.0) < 0.01, "shadow=" + str(sun2.shadow_enabled if sun2 != null else "no-sun") + " mode=" + str(sun2.directional_shadow_mode if sun2 != null else -1) + " maxdist=" + str(sun2.directional_shadow_max_distance if sun2 != null else -1.0))
 	# ---- 运行方式对照表保供列 ----
 	var ui = _main.get_node("UI")
 	var grid = _main.get_node("UI/ABCPanel/VBox/ABCGrid") as GridContainer
