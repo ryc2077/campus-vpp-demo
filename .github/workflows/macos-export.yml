@@ -86,6 +86,7 @@ jobs:
           codesign/custom_options=PackedStringArray()
           codesign/entitlements/custom_file=""
           application/icon="res://icon.svg"
+          application/bundle_identifier="com.ryc2077.campus-vpp-demo"
           PRESET_EOF
             echo "macOS preset appended"
           fi
