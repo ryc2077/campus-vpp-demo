@@ -20,6 +20,32 @@ extends SceneTree
 ##      data/tree_moves.json 8 棵移树新位置几何复核（不压路/楼/池塘/广场/跑道、
 ##      距 8 条场景视线 ≥5m）；充电区 ABC 打开态操场标签改藏（新机位下被
 ##      明德西端真实遮挡）。
+##      v6h-fix2 窄幅修复轮（2026-12-04，7 项 + SOC 钳制；本文件新增 phase 13–17）：
+##      1 储能黑圆盘——StorageInterior PCS 风扇竖盘（r0.55 深灰 #37424c、
+##        局部 (2.4,3.105,0.32)，02 图柜顶上方黑盘 + 斜叶片即它；回退分支
+##        程序化风扇同款竖盘在柜顶 y4.3）须消失（移除/藏掉/平放贴柜顶均可，
+##        只要柜顶上方不再有竖立深色圆盘）；2 车顶平板——车顶 SOC 条 3.4m
+##        长、架在车顶斜面峰顶（平顶脊仅蓝 0.89m/红 1.03m/白 1.75m，
+##        回退 2.0m），条子两端悬空 0.3–0.5m 成飘板；修后条子须短到能坐进
+##        平顶脊内（可见长 ≤ 脊长 +0.3m 且条底贴脊顶），或移除；
+##      3 配电房太素——05 图机位过近（dist 3.45），只见 3 柜 + 空米墙；
+##        修后须见天花板（拉远机位）或屏内细节 ≥100 个（塞满细节），
+##        二选一；4 暴雨总览——07 图过暗 + 天气条深灰字压深底读不出；
+##        修后暴雨 09:00 太阳光 ≥0.18、天光 ≥0.45（旧值 0.124/0.385，
+##        仍须 < 晴天一半），天气条字与胶囊底对比度 ≥4.5（改实色 fallback
+##        白 0.93 或改浅色字均可）；5 教室课桌——GLB 椅子错排在桌东侧
+##        （chair.x = desk.x +0.44，同 z），与桌并成一块宽棕板、椅子看不见；
+##        修后椅子须在桌后（南侧，dz 0.4–0.9m、|dx|≤0.35m），桌椅腿须
+##        落地（probe_desk_legs 口径）；6 草坪——overview GLB 草 8362 株、
+##        10m 格中位仅 5 株/100㎡，大片平绿；修后总数 ≥12000 且中位 ≥10 株；
+##      7 树糊团——511 棵树中位间距仅 4.16m、58% 在 5m 内，9m 冠大量重叠；
+##        修后中位间距 ≥5.0m 且 <3m 的 ≤25%，叶材质 metallic≈0、非 ALPHA
+##        混合、带贴图；另查 SOC 显示：_blur10 把 215 吹成 220（13 图
+##        “100% · 220 / 215 kWh”），面板 SOC 行 kWh 数须 ≤215。
+##      断言不到的（须截图目视）：暴雨校园是否真看清、配电房细节观感、
+##      课桌椅肉眼可辨度、草坪/树最终观感、09 冻结帧空旷度。
+##      注意：R2-T7 暴雨天光/雾密度旧等值已放宽为区间（本轮提亮留口子，
+##      下限仍为旧值）；其余旧断言一律不动。
 ## 每项打印 PASS/FAIL，最后汇总。退出码 0=全过，1=有 FAIL。
 
 var _main: Node = null
@@ -309,13 +335,98 @@ func _rect_close(a: Rect2, b: Rect2, tol: float) -> bool:
 	return absf(a.position.x - b.position.x) < tol and absf(a.position.y - b.position.y) < tol and absf(a.size.x - b.size.x) < tol and absf(a.size.y - b.size.y) < tol
 
 
+func _collect_all(root_node: Node, out: Array) -> void:
+	# 迭代遍历整棵子树（含 root 自身），不递归（OverviewGLB 上万节点）。
+	var stack: Array[Node] = [root_node]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		out.append(n)
+		for ch in n.get_children():
+			stack.push_back(ch)
+
+
+func _collect_labels(node: Node, out: Array) -> void:
+	if node is Label:
+		out.append(node as Label)
+	for ch in node.get_children():
+		_collect_labels(ch, out)
+
+
+func _mesh_verts(mesh: Mesh) -> PackedVector3Array:
+	# 全部表面的顶点拼成一个数组（mesh 局部坐标；导入 mesh 适用）。
+	var out := PackedVector3Array()
+	if mesh == null:
+		return out
+	for s in range(mesh.get_surface_count()):
+		var arrs: Array = mesh.surface_get_arrays(s)
+		var verts: PackedVector3Array = arrs[Mesh.ARRAY_VERTEX]
+		out.append_array(verts)
+	return out
+
+
+func _surf_aabb2(mesh: ArrayMesh, surf: int) -> AABB:
+	# 与 tools/probe_desk_legs.gd 同口径：单表面顶点 AABB（mesh 局部坐标）。
+	var arrs: Array = mesh.surface_get_arrays(surf)
+	var verts: PackedVector3Array = arrs[Mesh.ARRAY_VERTEX]
+	var a := AABB()
+	if verts.is_empty():
+		return a
+	a.position = verts[0]
+	a.size = Vector3.ZERO
+	for v in verts:
+		a = a.expand(v)
+	return a
+
+
+func _lin(v: float) -> float:
+	# WCAG 相对亮度用的 sRGB 线性化。
+	return v / 12.92 if v <= 0.04045 else pow((v + 0.055) / 1.055, 2.4)
+
+
+func _lum(c: Color) -> float:
+	return 0.2126 * _lin(c.r) + 0.7152 * _lin(c.g) + 0.0722 * _lin(c.b)
+
+
+func _contrast(a: Color, b: Color) -> float:
+	var l1 := _lum(a)
+	var l2 := _lum(b)
+	if l1 < l2:
+		var t := l1
+		l1 = l2
+		l2 = t
+	return (l1 + 0.05) / (l2 + 0.05)
+
+
+func _proj_pure(cam_pos: Vector3, target: Vector3, p: Vector3) -> Array:
+	# 与 phase 12 云投影同口径的纯算投影（FOV 55°、1280×720、系数 691）：
+	# [是否在相机前方且屏内, Vector2]。相机位姿未落稳时用，不依赖 live rig。
+	var fwd := (target - cam_pos).normalized()
+	var right := fwd.cross(Vector3.UP).normalized()
+	var up := right.cross(fwd)
+	var v := p - cam_pos
+	var d := v.dot(fwd)
+	if d <= 0.0:
+		return [false, Vector2.ZERO]
+	var sp := Vector2(640.0 + (v.dot(right) / d) * 691.0, 360.0 - (v.dot(up) / d) * 691.0)
+	return [sp.x >= 0.0 and sp.x <= 1280.0 and sp.y >= 0.0 and sp.y <= 720.0, sp]
+
+
+func _cam_pos_of(cam: Dictionary) -> Vector3:
+	var t: Array = cam["target"]
+	return Vector3(
+		float(t[0]) + float(cam["dist"]) * cos(float(cam["el"])) * sin(float(cam["az"])),
+		float(t[1]) + float(cam["dist"]) * sin(float(cam["el"])),
+		float(t[2]) + float(cam["dist"]) * cos(float(cam["el"])) * cos(float(cam["az"])))
+
+
 func _process(_delta: float) -> bool:
 	_frames += 1
 	if _frames < 5:
 		return false
 	# 防空转：检查中途报错会跳过 quit()、下帧重跑、无限循环（曾在 Actions 上刷出 193MB 日志）。
 	# 60 帧还没跑完就直接失败退出；场景脚本没挂上也立刻失败退出。
-	if _frames > 60:
+	# v6h-fix2：phase 13–17 需跑到约 70 帧，超时放宽到 150 帧。
+	if _frames > 150:
 		print("VERIFY-TIMEOUT: checks did not finish")
 		quit(2)
 		return true
@@ -1126,6 +1237,481 @@ func _process(_delta: float) -> bool:
 						_tm_ok = false
 						_tm_detail += str((_mv as Dictionary)["name"]) + ":" + _bad
 				_chk("修复轮：移树新位置不压路/楼/池塘/广场/跑道、距视线 ≥5m", _tm_ok, _tm_detail)
+			# v6h-fix2：汇总改到 phase 17（本轮新增断言跑完再结账）。
+			_phase = 13
+		return false
+
+	if _phase == 13:
+		if _frames >= 51:
+			# ---- v6h-fix2-1 储能黑圆盘 + SOC 钳制（储能场景，hour=12，SOC 100%）----
+			_main.call("_restore_scene_state")
+			_main.hour = 12.0
+			_main.call("_enter_instant", "storage")
+			_main.call("_update_visuals", _main.sim.state_at(_main.hour), 0.016)
+			_main.call("_show_panel_for", "storage")
+			_main.call("_refresh_panel")
+			var _cb13 = _main.campus
+			# 1a 内景 PCS 风扇竖盘：StorageInterior 的 hub（CylinderMesh r0.55、
+			# 局部 (2.4,3.105,0.32)，深灰 #37424c）+ 叶片 fan（亮条）。
+			# 修后两者须满足其一：不存在 / 不在树上可见 / 平贴柜顶（AABB 顶 ≤2.75
+			# 且薄在 y 向，即平放）——竖立在柜顶上方即 FAIL。
+			var _sto13 = _main.sto_interior
+			var _fan_ok13 := true
+			var _fan_detail13 := ""
+			if _sto13 != null:
+				var _hub13: MeshInstance3D = null
+				for _fc13 in _sto13.get_children():
+					var _fm13 := _fc13 as MeshInstance3D
+					if _fm13 != null and _fm13.mesh is CylinderMesh and absf((_fm13.mesh as CylinderMesh).top_radius - 0.55) < 0.01:
+						_hub13 = _fm13
+				var _blade13 := _sto13.fan as MeshInstance3D
+				for _part13 in [_hub13, _blade13]:
+					if _part13 == null:
+						continue
+					if not _part13.is_visible_in_tree():
+						continue
+					if _part13.mesh == null:
+						continue
+					var _pa13: AABB = _part13.global_transform * _part13.mesh.get_aabb()
+					# 平放的盘：薄在 y（size.y ≤0.3）且顶贴柜顶（≤2.75）；竖盘 size.y≈1.1。
+					var _flat13 := _pa13.size.y <= 0.3 and _pa13.end.y <= 2.75
+					if not _flat13:
+						_fan_ok13 = false
+						_fan_detail13 += str(_part13.name) + " aabb=" + str(_pa13) + " "
+			_chk("fix2-1：储能内景 PCS 风扇竖盘已消失（移除/隐藏/平贴柜顶）", _fan_ok13, _fan_detail13)
+			# 1b 全景扫查：储能站体积（x 100–116、z 30–46、y 2.6–5.0）内不得有
+			# 任何可见的竖立圆盘（程序化风扇若漏进 GLB 分支也拦住；GLB 自带
+			# 小风扇盘 r0.2 平放在柜顶 y2.57 不在此列；屋顶是 Box 不是圆柱）。
+			var _all13: Array = []
+			_collect_all(_main, _all13)
+			var _discs13: Array[String] = []
+			for _n13 in _all13:
+				var _mi13 := _n13 as MeshInstance3D
+				if _mi13 == null or _mi13.mesh == null or not (_mi13.mesh is CylinderMesh):
+					continue
+				if not _mi13.is_visible_in_tree():
+					continue
+				if (_mi13.mesh as CylinderMesh).top_radius < 0.4:
+					continue
+				var _ga13: AABB = _mi13.global_transform * _mi13.mesh.get_aabb()
+				var _cc13 := _ga13.get_center()
+				if _cc13.x < 100.0 or _cc13.x > 116.0 or _cc13.z < 30.0 or _cc13.z > 46.0:
+					continue
+				if _cc13.y <= 2.6 or _cc13.y >= 5.0:
+					continue
+				# 竖盘：y 向跨度大（≈直径 1.1）；平放的盘 y 向薄（≈0.03），放行。
+				if _ga13.size.y > 0.5:
+					_discs13.append(str(_mi13.name) + "@" + str(_cc13))
+			_chk("fix2-1：储能站柜顶上方无竖立圆盘（全景扫查）", _discs13.is_empty(), str(_discs13))
+			# 1c 程序化储能组在 GLB 分支须隐藏（与充电区同款分支一致性）。
+			_chk("fix2-1：GLB 分支程序化储能组隐藏（回退分支留）", _cb13.storage_glb_active == (not _cb13.storage_group.visible), str(_cb13.storage_group.visible))
+			# 1d SOC 钳制：hour=12 SOC 100%，面板 SOC 行 kWh 数须 ≤215
+			#（修前 _blur10(215)=220，13 图 “100% · 220 / 215 kWh”）。
+			var _soc_labels13: Array = []
+			_collect_labels(_main.get_node("UI/ScenePanel"), _soc_labels13)
+			var _soc_found13 := 0
+			var _soc_bad13: Array[String] = []
+			var _soc_shown13 := ""
+			for _lb13 in _soc_labels13:
+				var _tx13 := (_lb13 as Label).text
+				if not _tx13.contains("/ 215 kWh"):
+					continue
+				_soc_found13 += 1
+				_soc_shown13 = _tx13
+				var _parts13 := _tx13.split(" / ")
+				if _parts13.size() >= 2:
+					var _toks13 := String(_parts13[0]).strip_edges().split(" ")
+					var _num13 := int(_toks13[_toks13.size() - 1])
+					if _num13 > 215:
+						_soc_bad13.append(_tx13)
+			_chk("fix2-SOC：面板 SOC 行 kWh 数 ≤215（修前 220）", _soc_found13 >= 1 and _soc_bad13.is_empty(), "found=" + str(_soc_found13) + " shown=" + _soc_shown13 + " bad=" + str(_soc_bad13))
+			_chk("fix2-SOC：12:00 SOC 100% 显示 215 / 215 kWh", _soc_shown13.contains("215 / 215 kWh"), _soc_shown13)
+			_phase = 14
+		return false
+	if _phase == 14:
+		if _frames >= 55:
+			# ---- v6h-fix2-2 车顶平板（充电区，hour=18，与 04 图同机位同时刻）----
+			_main.call("_restore_scene_state")
+			_main.hour = 18.0
+			_main.call("_enter_instant", "charge")
+			_main.call("_update_visuals", _main.sim.state_at(_main.hour), 0.016)
+			var _cb14 = _main.campus
+			# 条子须坐进车顶平顶脊：可见长 ≤ 脊长 +0.3m 且条底贴脊顶（±0.05m）。
+			# 脊长口径：GLB 分支取 roof 网格顶点中 y ≥ 峰顶 −0.05m 的 x 向跨度
+			#（蓝 0.89 / 红 1.03 / 白 1.75m，修前条子可见长 2.1–2.9m 全超）；
+			# 回退分支取程序化车舱顶平段 2.0m。条子已整体移除也算通过。
+			var _fills14: Array = _cb14.car_fills
+			var _bar_ok14 := true
+			var _bar_detail14 := ""
+			if _fills14.is_empty():
+				_bar_detail14 = "条子已移除"
+			elif _fills14.size() != 3:
+				_bar_ok14 = false
+				_bar_detail14 = "条数=" + str(_fills14.size())
+			else:
+				for _cf14 in _fills14:
+					var _fl14 := _cf14["fill"] as MeshInstance3D
+					if _fl14 == null or _fl14.mesh == null or not (_fl14.mesh is BoxMesh):
+						_bar_ok14 = false
+						_bar_detail14 += "非BoxMesh条 "
+						continue
+					var _blen14: float = (_fl14.mesh as BoxMesh).size.x * _fl14.scale.x
+					var _bhalf14: float = (_fl14.mesh as BoxMesh).size.y / 2.0
+					var _ridge14 := 2.0
+					var _top14 := 1.75
+					if _cb14.charge_glb_active:
+						var _grp14 := _fl14.get_parent() as Node3D
+						var _roof14: MeshInstance3D = null
+						if _grp14 != null:
+							for _ch14 in _grp14.get_children():
+								if _ch14 is MeshInstance3D and String(_ch14.name).ends_with("_roof"):
+									_roof14 = _ch14 as MeshInstance3D
+									break
+						if _roof14 == null or _roof14.mesh == null:
+							_bar_ok14 = false
+							_bar_detail14 += "roof未找到 "
+							continue
+						_top14 = _roof14.position.y + _roof14.mesh.get_aabb().size.y / 2.0
+						var _verts14 := _mesh_verts(_roof14.mesh)
+						var _ymax14 := -1e9
+						for _v14 in _verts14:
+							_ymax14 = maxf(_ymax14, _v14.y)
+						var _xmin14 := 1e9
+						var _xmax14 := -1e9
+						for _v14 in _verts14:
+							if _v14.y >= _ymax14 - 0.05:
+								_xmin14 = minf(_xmin14, _v14.x)
+								_xmax14 = maxf(_xmax14, _v14.x)
+						_ridge14 = _xmax14 - _xmin14
+					var _gap14: float = (_fl14.position.y - _bhalf14) - _top14
+					if _blen14 > _ridge14 + 0.3 or absf(_gap14) > 0.05:
+						_bar_ok14 = false
+						_bar_detail14 += "len=" + str(snappedf(_blen14, 0.01)) + " ridge=" + str(snappedf(_ridge14, 0.01)) + " gap=" + str(snappedf(_gap14, 0.01)) + " "
+			_chk("fix2-2：车顶 SOC 条坐进平顶脊（可见长 ≤ 脊长+0.3m 且条底贴脊顶）", _bar_ok14, _bar_detail14)
+			_phase = 15
+		return false
+	if _phase == 15:
+		if _frames >= 59:
+			# ---- v6h-fix2-5 教室课桌椅（教室场景，hour=10，与 03 图同机位同时刻）----
+			_main.call("_restore_scene_state")
+			_main.hour = 10.0
+			_main.call("_enter_instant", "classroom")
+			var _cls15 = _main.cls_interior
+			var _glb15 = _cls15.find_child("ClassroomGLB", true, false) as Node3D
+			if _glb15 != null and GlbLoader.was_loaded("classroom"):
+				# GLB 分支：48 桌 + 48 椅（probe_desk_legs 口径移植为断言）。
+				var _nodes15: Array = []
+				_collect_all(_glb15, _nodes15)
+				var _desks15: Array = []
+				var _chairs15: Array = []
+				for _n15 in _nodes15:
+					var _mi15 := _n15 as MeshInstance3D
+					if _mi15 == null:
+						continue
+					if String(_mi15.name).begins_with("desk_"):
+						_desks15.append(_mi15)
+					elif String(_mi15.name).begins_with("chair_"):
+						_chairs15.append(_mi15)
+				_chk("fix2-5：GLB 教室 48 张课桌在场", _desks15.size() == 48, str(_desks15.size()))
+				_chk("fix2-5：GLB 教室 48 把椅子在场", _chairs15.size() == 48, str(_chairs15.size()))
+				# 腿：每桌/椅须有 leg_metal 面、2 个表面、腿落地（y_min≤0.02）
+				# 且腿顶接到桌面/椅面（桌 ≥0.5m、椅 ≥0.8m）。
+				var _leg_ok15 := true
+				var _leg_bad15 := ""
+				var _leg_n15 := 0
+				var _groups15 := [_desks15, _chairs15]
+				for _gi15 in range(2):
+					var _grp15: Array = _groups15[_gi15]
+					var _is_desk15 := _gi15 == 0
+					for _mi15 in _grp15:
+						var _mesh15 := (_mi15 as MeshInstance3D).mesh as ArrayMesh
+						if _mesh15 == null or _mesh15.get_surface_count() != 2:
+							_leg_ok15 = false
+							_leg_bad15 += str((_mi15 as MeshInstance3D).name) + ":surf!=2 "
+							continue
+						var _leg_found15 := false
+						for _s15 in range(2):
+							var _sm15 := _mesh15.surface_get_material(_s15) as StandardMaterial3D
+							if _sm15 != null and _sm15.resource_name == "leg_metal":
+								_leg_found15 = true
+								_leg_n15 += 1
+								var _ga15: AABB = (_mi15 as MeshInstance3D).global_transform * _surf_aabb2(_mesh15, _s15)
+								var _top_need15 := 0.5 if _is_desk15 else 0.8
+								if _ga15.position.y > 0.02 or _ga15.end.y < _top_need15:
+									_leg_ok15 = false
+									_leg_bad15 += str((_mi15 as MeshInstance3D).name) + ":legY=" + str(_ga15) + " "
+						if not _leg_found15:
+							_leg_ok15 = false
+							_leg_bad15 += str((_mi15 as MeshInstance3D).name) + ":无leg_metal "
+				_chk("fix2-5：桌椅腿面齐全且落地接面（leg_metal " + str(_leg_n15) + "/96）", _leg_ok15 and _leg_n15 == 96, _leg_bad15)
+				# 椅子须在桌后（南侧）：同编号椅 − 桌，dz 0.4–0.9m、|dx|≤0.35m。
+				# 修前 chair.x = desk.x +0.44、同 z（并排成宽棕板，椅子看不见）。
+				var _desk_by15 := {}
+				var _chair_by15 := {}
+				for _mi15 in _desks15:
+					_desk_by15[String((_mi15 as MeshInstance3D).name).substr(5)] = _mi15
+				for _mi15 in _chairs15:
+					_chair_by15[String((_mi15 as MeshInstance3D).name).substr(6)] = _mi15
+				var _lay_ok15 := true
+				var _lay_bad15 := ""
+				var _lay_n15 := 0
+				for _k15 in _desk_by15.keys():
+					if not _chair_by15.has(_k15):
+						continue
+					_lay_n15 += 1
+					var _dd15: Vector3 = (_chair_by15[_k15] as MeshInstance3D).global_position - (_desk_by15[_k15] as MeshInstance3D).global_position
+					if _dd15.z < 0.4 or _dd15.z > 0.9 or absf(_dd15.x) > 0.35:
+						_lay_ok15 = false
+						if _lay_bad15.length() < 200:
+							_lay_bad15 += str(_k15) + "=" + str(_dd15) + " "
+				_chk("fix2-5：椅子在桌后南侧（48 对，dz 0.4–0.9m、|dx|≤0.35m）", _lay_ok15 and _lay_n15 == 48, "n=" + str(_lay_n15) + " " + _lay_bad15)
+				# 屏内投影（纯算口径，不依赖 live rig 落稳）：教室 cam 同 03 图，
+				# 至少 8 把椅子应在屏内（椅子在房间里、机位看得到它们）。
+				var _cls_cam15: Dictionary = _main.scenes_data["scenes"]["classroom"]["cam"]
+				var _cls_pos15 := _cam_pos_of(_cls_cam15)
+				var _cls_tgt15 := Vector3(-17, 0.9, -85.7)
+				var _chair_on15 := 0
+				for _mi15 in _chairs15:
+					if bool(_proj_pure(_cls_pos15, _cls_tgt15, (_mi15 as MeshInstance3D).global_position)[0]):
+						_chair_on15 += 1
+				_chk("fix2-5：教室机位下 ≥8 把椅子在屏内（椅子未被藏到帧外）", _chair_on15 >= 8, str(_chair_on15))
+			elif _glb15 == null:
+				# 回退分支：程序化桌椅（24 桌 24 椅，椅子本就在桌后 z+0.55）。
+				var _tops15 := 0
+				var _seats15 := 0
+				var _clegs15 := 0
+				for _ch15 in _cls15.get_children():
+					var _mi15 := _ch15 as MeshInstance3D
+					if _mi15 == null or not (_mi15.mesh is BoxMesh):
+						continue
+					var _sz15 := (_mi15.mesh as BoxMesh).size
+					if _sz15.is_equal_approx(Vector3(1.1, 0.08, 0.55)):
+						_tops15 += 1
+					elif _sz15.is_equal_approx(Vector3(0.95, 0.07, 0.45)):
+						_seats15 += 1
+					elif _sz15.is_equal_approx(Vector3(0.08, 0.4, 0.4)):
+						_clegs15 += 1
+				_chk("fix2-5 回退：程序化课桌 24 张", _tops15 == 24, str(_tops15))
+				_chk("fix2-5 回退：程序化椅子 24 把（有椅面）", _seats15 == 24, str(_seats15))
+				_chk("fix2-5 回退：程序化椅腿 24 条", _clegs15 == 24, str(_clegs15))
+			else:
+				print("fix2-5-SKIP: classroom.glb 加载状态不明，桌椅检查跳过")
+			# 配电房放到下一 phase 量：先进 dist，等 4 帧让 rig 落稳再量屏内。
+			_main.call("_restore_scene_state")
+			_main.hour = 15.0
+			_main.call("_enter_instant", "dist")
+			_phase = 16
+		return false
+	if _phase == 16:
+		if _frames >= 63:
+			# ---- v6h-fix2-3 配电房太素（配电房场景，hour=15，与 05 图同机位同时刻）----
+			# 05 图机位过近（dist 3.45）：只见 3 柜 + 大片空米墙。
+			# 修后二选一：拉远机位见到天花板，或屏内细节 ≥100 个（塞满细节）。
+			var _rig16: Camera3D = _main.rig as Camera3D
+			var _dist16 = _main.dist_interior
+			var _dglb16 = _dist16.find_child("DistGLB", true, false) as Node3D
+			var _det_on16 := 0
+			var _det_tot16 := 0
+			if _dglb16 != null:
+				var _dn16: Array = []
+				_collect_all(_dglb16, _dn16)
+				for _n16 in _dn16:
+					var _mi16 := _n16 as MeshInstance3D
+					if _mi16 == null or _mi16.mesh == null:
+						continue
+					var _nm16 := String(_mi16.name)
+					if _nm16.begins_with("Wall_") or _nm16 == "Ceiling" or _nm16.begins_with("Floor"):
+						continue
+					_det_tot16 += 1
+					var _sp16: Vector2 = _rig16.unproject_position(_mi16.global_position)
+					if _sp16.x >= 0.0 and _sp16.x <= 1280.0 and _sp16.y >= 0.0 and _sp16.y <= 720.0:
+						_det_on16 += 1
+				_chk("fix2-3：配电房 GLB 细节节点 ≥100 个（修前 333）", _det_tot16 >= 100, str(_det_tot16))
+				_chk("fix2-3：屏内细节节点 ≥40 个（修前 63，防修后误藏细节）", _det_on16 >= 40, str(_det_on16))
+			else:
+				print("fix2-3-SKIP: dist.glb 未加载，细节计数跳过，CI 跑 GLB 路径")
+			# 天花板北沿（局部 (0,4.5,-4.4)）须在屏内，否则机位仍贴墙拍特写。
+			var _ceil_pt16: Vector3 = _dist16.global_transform * Vector3(0, 4.5, -4.4)
+			var _ceil_sp16: Vector2 = _rig16.unproject_position(_ceil_pt16)
+			var _ceil_on16 := _ceil_sp16.x >= 0.0 and _ceil_sp16.x <= 1280.0 and _ceil_sp16.y >= 0.0 and _ceil_sp16.y <= 720.0
+			_chk("fix2-3：配电房见天花板（拉远机位）或屏内细节 ≥100（塞满细节），二选一", _ceil_on16 or _det_on16 >= 100, "ceiling=" + str(_ceil_sp16) + " detail_on=" + str(_det_on16))
+			# 总览放到下一 phase 量：回总览，等 4 帧再量草/树/天气条。
+			_main.call("_restore_scene_state")
+			_main.call("_enter_instant", "overview")
+			_phase = 17
+		return false
+	if _phase == 17:
+		if _frames >= 67:
+			# ---- v6h-fix2-4 暴雨总览 + 天气条；fix2-6 草坪；fix2-7 树 ----
+			var _wx17: WeatherSystem = _main.weather
+			_main.call("set_weather", "storm")
+			_wx17.update_frame(9.0, 0.016)
+			# 暴雨提亮下限（旧值：太阳光 0.124 / 天光 0.385；仍须 < 晴天一半，
+			# 见 phase 0 冒烟检查）。雾只许减薄、不许加厚（上限旧值 0.0011）。
+			_chk("fix2-4：暴雨 09:00 太阳光 ≥0.18（修前 0.124，总览须看清校园）", _wx17.sun.light_energy >= 0.18, str(_wx17.sun.light_energy))
+			var _sky17: ProceduralSkyMaterial = _main.env_node.environment.sky.sky_material
+			_chk("fix2-4：暴雨 09:00 天光 sky 能量 ≥0.45（修前 0.385）", _sky17.sky_energy_multiplier >= 0.45, str(_sky17.sky_energy_multiplier))
+			_chk("fix2-4：暴雨 09:00 雾密度 ≤0.0011（不加厚）", _main.env_node.environment.fog_density <= 0.0011 + 0.00005, str(_main.env_node.environment.fog_density))
+			# 天气条对比度：每档字色须与胶囊底 ≥4.5（07 图深灰压深底读不出）。
+			# 两条路都算通过：改实色 fallback（白 0.93，沿用场景栏口径）或改浅色字。
+			# 选中态按 pressed 计（白字 + 深绿 #0f766e）；玻璃底按暴雨暗景透过
+			# 液态玻璃近似为深灰（亮度 0.10），取最暗情况，不放水。
+			var _pill_fb17 = _main.get_node("UI/WxPill/WxGlassFallback") as PanelContainer
+			var _fb_bg17 := Color(1, 1, 1, 0.93)
+			var _fsb17 := _pill_fb17.get_theme_stylebox("panel") as StyleBoxFlat
+			if _fsb17 != null:
+				_fb_bg17 = _fsb17.bg_color
+			var _glass_bg17 := Color(0.10, 0.10, 0.10)
+			var _wx_ok17 := true
+			var _wx_bad17 := ""
+			for _key17 in ["sunny", "cloudy", "overcast", "rain", "storm"]:
+				var _b17 := _main.get_node("UI/WxPill/HBox/Wx" + _key17.capitalize()) as Button
+				if _b17 == null:
+					_wx_ok17 = false
+					_wx_bad17 += _key17 + ":无按钮 "
+					continue
+				var _font17: Color = _b17.get_theme_color("font_pressed_color") if _b17.button_pressed else _b17.get_theme_color("font_color")
+				var _bg17: Color
+				if _b17.button_pressed:
+					var _psb17 := _b17.get_theme_stylebox("pressed") as StyleBoxFlat
+					_bg17 = _psb17.bg_color if _psb17 != null else Color("#0f766e")
+				else:
+					_bg17 = _fb_bg17 if _pill_fb17.visible else _glass_bg17
+				if _contrast(_font17, _bg17) < 4.5:
+					_wx_ok17 = false
+					_wx_bad17 += _key17 + "=" + str(snappedf(_contrast(_font17, _bg17), 0.01)) + " "
+			var _wxl17 := _main.get_node("UI/WxPill/HBox/WxLabel") as Label
+			var _wxl_bg17: Color = _fb_bg17 if _pill_fb17.visible else _glass_bg17
+			if _wxl17 != null and _contrast(_label_color(_wxl17), _wxl_bg17) < 4.5:
+				_wx_ok17 = false
+				_wx_bad17 += "label=" + str(snappedf(_contrast(_label_color(_wxl17), _wxl_bg17), 0.01)) + " "
+			_chk("fix2-4：天气条五档字与胶囊底对比度均 ≥4.5（修前未选中约 2.1）", _wx_ok17, _wx_bad17)
+			# ---- 草坪 / 树 / 地面（总览 GLB；回退分支跳过，CI 跑 GLB 路径）----
+			var _ov17 = _main.get_node_or_null("Campus/OverviewGLB")
+			if _ov17 != null and GlbLoader.was_loaded("overview"):
+				var _on17: Array = []
+				_collect_all(_ov17, _on17)
+				# 草：总数 + 10m 格中位密度（排除楼/操场/池塘/路/广场）。
+				var _grass_n17 := 0
+				var _cells17 := {}
+				for _n17 in _on17:
+					var _mi17 := _n17 as MeshInstance3D
+					if _mi17 == null:
+						continue
+					var _is_grass17 := String(_mi17.name).begins_with("v5_grass")
+					if not _is_grass17 and _mi17.mesh != null and _mi17.mesh.resource_name == "High Grass":
+						_is_grass17 = true
+					if not _is_grass17:
+						continue
+					_grass_n17 += 1
+					var _gp17 := _mi17.global_position
+					var _cx17 := int((_gp17.x + 210.0) / 10.0)
+					var _cz17 := int((_gp17.z + 150.0) / 10.0)
+					if _cx17 < 0 or _cx17 > 41 or _cz17 < 0 or _cz17 > 29:
+						continue
+					var _k17 := str(_cx17) + "," + str(_cz17)
+					_cells17[_k17] = int(_cells17.get(_k17, 0)) + 1
+				_chk("fix2-6：草株总数 ≥12000（修前 8362）", _grass_n17 >= 12000, str(_grass_n17))
+				# 中位密度：只看有草的格（与复核口径一致）；排除区用 campus.json
+				# 楼/操场/池塘 + 道路带 + 中央广场。
+				var _camp17: Dictionary = _main.campus.campus
+				var _excl17: Array[Rect2] = []
+				for _b17 in _camp17["buildings"]:
+					var _bp17: Array = _b17["pos"]
+					var _bs17: Array = _b17["size"]
+					_excl17.append(Rect2(Vector2(float(_bp17[0]) - float(_bs17[0]) / 2.0 - 2.0, float(_bp17[1]) - float(_bs17[1]) / 2.0 - 2.0), Vector2(float(_bs17[0]) + 4.0, float(_bs17[1]) + 4.0)))
+				var _pg17: Dictionary = _camp17["playground"]
+				var _pp17: Array = _pg17["pos"]
+				_excl17.append(Rect2(Vector2(float(_pp17[0]) - float(_pg17["rx"]) - 2.0, float(_pp17[1]) - float(_pg17["rz"]) - 2.0), Vector2(float(_pg17["rx"]) * 2.0 + 4.0, float(_pg17["rz"]) * 2.0 + 4.0)))
+				var _pd17: Dictionary = _camp17["pond"]
+				var _pdpos17: Array = _pd17["pos"]
+				_excl17.append(Rect2(Vector2(float(_pdpos17[0]) - float(_pd17["rx"]) - 2.0, float(_pdpos17[1]) - float(_pd17["rz"]) - 2.0), Vector2(float(_pd17["rx"]) * 2.0 + 4.0, float(_pd17["rz"]) * 2.0 + 4.0)))
+				_excl17.append(Rect2(Vector2(-210, 77), Vector2(420, 10)))
+				_excl17.append(Rect2(Vector2(-210, -145), Vector2(420, 10)))
+				_excl17.append(Rect2(Vector2(-170, -150), Vector2(10, 300)))
+				_excl17.append(Rect2(Vector2(160, -150), Vector2(10, 300)))
+				_excl17.append(Rect2(Vector2(-44, 37), Vector2(88, 36)))
+				var _counts17: Array[int] = []
+				var _tot_cells17 := 0
+				for _ix17 in range(42):
+					for _iz17 in range(30):
+						var _cc17 := Vector2(-210.0 + _ix17 * 10.0 + 5.0, -150.0 + _iz17 * 10.0 + 5.0)
+						var _ex17 := false
+						for _er17 in _excl17:
+							if (_er17 as Rect2).has_point(_cc17):
+								_ex17 = true
+								break
+						if _ex17:
+							continue
+						_tot_cells17 += 1
+						var _c17: int = int(_cells17.get(str(_ix17) + "," + str(_iz17), 0))
+						if _c17 > 0:
+							_counts17.append(_c17)
+				_counts17.sort()
+				var _med17 := 0
+				if not _counts17.is_empty():
+					_med17 = _counts17[_counts17.size() / 2]
+				_chk("fix2-6：草坪 10m 格中位密度 ≥10 株/100㎡（修前 5）", _med17 >= 10, "median=" + str(_med17) + " cells=" + str(_counts17.size()) + "/" + str(_tot_cells17))
+				# 树：总数 + 最近邻间距（中位 ≥5.0m、<3m 的 ≤25%；修前 4.16m/37%），
+				# 叶材质 metallic≈0、非 ALPHA 混合、带贴图（树是绿的回归）。
+				var _tree_pts17: Array[Vector2] = []
+				var _leaf_bad17 := ""
+				var _leaf_n17 := 0
+				var _leaf_seen17 := {}
+				for _n17 in _on17:
+					var _mi17 := _n17 as MeshInstance3D
+					if _mi17 == null:
+						continue
+					if String(_mi17.name).begins_with("s3t_tree"):
+						_tree_pts17.append(Vector2(_mi17.global_position.x, _mi17.global_position.z))
+					var _lm17 := _mi17.get_active_material(0) as StandardMaterial3D
+					if _lm17 != null and String(_lm17.resource_name).contains("Leaf"):
+						var _lid17 := _lm17.get_instance_id()
+						if _leaf_seen17.has(_lid17):
+							continue
+						_leaf_seen17[_lid17] = true
+						_leaf_n17 += 1
+						if _lm17.metallic > 0.05 or _lm17.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA or _lm17.albedo_texture == null:
+							_leaf_bad17 += str(_lm17.resource_name) + " metal=" + str(_lm17.metallic) + " transp=" + str(_lm17.transparency) + " tex=" + str(_lm17.albedo_texture != null) + " "
+				_chk("fix2-7：树节点 ≥400 棵（修前 511）", _tree_pts17.size() >= 400, str(_tree_pts17.size()))
+				var _nn17: Array[float] = []
+				var _close17 := 0
+				for _i17 in range(_tree_pts17.size()):
+					var _best17 := 1e9
+					for _j17 in range(_tree_pts17.size()):
+						if _i17 == _j17:
+							continue
+						var _d17: float = _tree_pts17[_i17].distance_squared_to(_tree_pts17[_j17])
+						_best17 = minf(_best17, _d17)
+					var _nn17v := sqrt(_best17)
+					_nn17.append(_nn17v)
+					if _nn17v < 3.0:
+						_close17 += 1
+				_nn17.sort()
+				var _nn_med17 := 0.0
+				if not _nn17.is_empty():
+					_nn_med17 = _nn17[_nn17.size() / 2]
+				var _close_frac17: float = float(_close17) / maxf(1.0, float(_tree_pts17.size()))
+				_chk("fix2-7：树中位间距 ≥5.0m（修前 4.16m，冠重叠成团）", _nn_med17 >= 5.0, "median=" + str(snappedf(_nn_med17, 0.01)))
+				_chk("fix2-7：间距 <3m 的树 ≤25%（修前 37%）", _close_frac17 <= 0.25, str(snappedf(_close_frac17, 0.01)))
+				_chk("fix2-7：叶材质 metallic≈0、非 ALPHA 混合、带贴图（树是绿的回归）", _leaf_n17 >= 1 and _leaf_bad17 == "", "leaf_mats=" + str(_leaf_n17) + " " + _leaf_bad17)
+				# 地面绿不惨白回归：总览地面材质 G>R（S3_Ground 旧值 (0.076,0.125,0.032)）。
+				var _gnd_ok17 := false
+				var _gnd_detail17 := ""
+				for _n17 in _on17:
+					var _mi17 := _n17 as MeshInstance3D
+					if _mi17 == null:
+						continue
+					var _gm17 := _mi17.get_active_material(0) as StandardMaterial3D
+					if _gm17 != null and String(_gm17.resource_name).contains("Ground"):
+						_gnd_ok17 = true
+						var _gc17: Color = _gm17.albedo_color
+						if _gc17.g <= _gc17.r:
+							_gnd_ok17 = false
+							_gnd_detail17 += str(_gm17.resource_name) + "=" + str(_gc17) + " "
+				_chk("fix2 回归：总览地面材质 G>R（绿地不惨白）", _gnd_ok17, _gnd_detail17)
+			else:
+				print("fix2-6/7-SKIP: overview-v6h.glb 未加载，草/树/地面检查跳过，CI 跑 GLB 路径")
 			print("VERIFY-SUMMARY: PASS=", _passes, " FAIL=", _fails)
 			quit(1 if _fails > 0 else 0)
 		return false
@@ -1577,8 +2163,10 @@ func _process(_delta: float) -> bool:
 	_chk("R2-T7：晴天 09:00 地面反弹 ground 能量 ≈0.65（修前恒 1.0）", absf(_sky_r2t7.ground_energy_multiplier - 0.65) < 0.03, str(_sky_r2t7.ground_energy_multiplier))
 	_main.call("set_weather", "storm")
 	_wx.update_frame(9.0, 0.016)
-	_chk("R2-T7：暴雨 09:00 天光 sky 能量 ≈0.39（0.50×昼夜 0.77，随天气压暗）", absf(_sky_r2t7.sky_energy_multiplier - 0.385) < 0.03, str(_sky_r2t7.sky_energy_multiplier))
-	_chk("R2-T7：暴雨 09:00 雾密度 0.0011（修前全天气 0.0002）", absf(_main.env_node.environment.fog_density - 0.0011) < 0.00005, str(_main.env_node.environment.fog_density))
+	# v6h-fix2 暴雨提亮：等值放宽为区间 [旧值, 上限]（下限仍为旧值 0.385，
+	# 太阳光仍须 < 晴天一半，见上方冒烟检查；提亮后新值由 phase 17 下限锁）。
+	_chk("R2-T7：暴雨 09:00 天光 sky 能量 ≥0.385（旧值，下限；提亮可上浮至 0.85）", _sky_r2t7.sky_energy_multiplier >= 0.385 - 0.03 and _sky_r2t7.sky_energy_multiplier <= 0.85, str(_sky_r2t7.sky_energy_multiplier))
+	_chk("R2-T7：暴雨 09:00 雾密度 ≤0.0011（旧值，上限；提亮可减薄至 0.0002）", _main.env_node.environment.fog_density >= 0.0002 and _main.env_node.environment.fog_density <= 0.0011 + 0.00005, str(_main.env_node.environment.fog_density))
 	_main.call("set_weather", "rain")
 	_wx.update_frame(9.0, 0.016)
 	_chk("R2-T7：雨天 09:00 雾密度 0.0008（五档雾厚递进）", absf(_main.env_node.environment.fog_density - 0.0008) < 0.00005, str(_main.env_node.environment.fog_density))
