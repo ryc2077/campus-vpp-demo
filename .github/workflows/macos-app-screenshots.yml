@@ -43,6 +43,9 @@ jobs:
           # ("Campus VPP Demo"), not the export path stem: discover it.
           BIN="$APP/Contents/MacOS/$(ls "$APP/Contents/MacOS/" | head -1)"
           echo "binary: $BIN"
+          # download-artifact strips the exec bit (binary arrives -rw-r--r--):
+          # without this the launch fails with "Permission denied".
+          chmod +x "$BIN"
           # CI-downloaded apps carry a quarantine flag; strip it so the
           # runner can launch the binary at all (still unsigned: on a
           # real Mac first launch needs right-click > Open).
