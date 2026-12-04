@@ -59,12 +59,14 @@ jobs:
         run: ~/godot-cache/Godot_v4.4-stable_linux.x86_64 --headless --path . -s tools/verify_fixes.gd
 
       - name: Export Web
+        if: always()
         run: |
           mkdir -p export/web
           ~/godot-cache/Godot_v4.4-stable_linux.x86_64 --headless --path . --export-release "Web" export/web/index.html
           ls -lh export/web/
 
       - name: Serve + screenshots (max quality)
+        if: always()
         run: |
           python3 serve_web.py > /tmp/serve.log 2>&1 &
           sleep 3
@@ -75,12 +77,14 @@ jobs:
           ls -lh screenshots/*.png
 
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: godot-web-export
           path: export/web/
           retention-days: 30
 
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: godot-screenshots
           path: screenshots/*.png
