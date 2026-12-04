@@ -15,6 +15,10 @@ on:
         description: "macos-export run id to take the .app from"
         required: true
         default: "0"
+      driver:
+        description: "Rendering driver: auto (default first, opengl3 fallback) or opengl3 (force Compatibility renderer)"
+        required: false
+        default: "auto"
 
 jobs:
   macos-screenshots:
@@ -52,6 +56,19 @@ jobs:
           xattr -dr com.apple.quarantine "$APP" || true
           mkdir -p shots
           DRIVER=none
+          if [ "${{ inputs.driver }}" = "opengl3" ]; then
+            "$BIN" --rendering-driver opengl3 > /tmp/app-gl.log 2>&1 &
+            PID=$!
+            echo "forced opengl3 pid $PID"
+            sleep 20
+            if kill -0 $PID 2>/dev/null; then
+              echo "app running with opengl3"
+              DRIVER=opengl3
+            else
+              echo "forced opengl3 launch failed, log tail:"
+              tail -40 /tmp/app-gl.log || true
+            fi
+          else
           "$BIN" > /tmp/app-default.log 2>&1 &
           PID=$!
           echo "default driver pid $PID"
@@ -73,6 +90,7 @@ jobs:
               echo "opengl3 launch also failed, log tail:"
               tail -40 /tmp/app-gl.log || true
             fi
+          fi
           fi
           if [ "$DRIVER" != "none" ]; then
             screencapture -x "$PWD/shots/00-overview.png" || echo "SCREENCAPTURE FAILED"
