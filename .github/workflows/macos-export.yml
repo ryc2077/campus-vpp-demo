@@ -110,7 +110,9 @@ jobs:
           ~/godot-cache/Godot_v4.4-stable_linux.x86_64 --headless --path . --export-release "macOS" export/macos/campus-vpp-demo.app
           ls -lh export/macos/
           ls -lh export/macos/campus-vpp-demo.app/Contents/MacOS/
-          file export/macos/campus-vpp-demo.app/Contents/MacOS/campus-vpp-demo
+          # Binary name comes from project.godot application/config/name
+          # ("Campus VPP Demo"), not the export path stem.
+          file export/macos/campus-vpp-demo.app/Contents/MacOS/*
 
       - uses: actions/upload-artifact@v4
         if: always()
