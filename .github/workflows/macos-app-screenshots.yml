@@ -1,0 +1,90 @@
+name: macOS app screenshots
+
+# Run the built macOS .app on a macos-latest runner and take real
+# screenshots (proves the .app actually launches and renders, not just
+# that the headless export succeeded).
+# Best effort: macOS runners have no GPU and no real display. The script
+# tries the default rendering driver first, then opengl3; if the app
+# cannot launch/render there, the run reports that honestly and no
+# screenshots are fabricated.
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "macos-export run id to take the .app from"
+        required: true
+        default: "0"
+
+jobs:
+  macos-screenshots:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download .app artifact from macos-export run
+        uses: actions/download-artifact@v4
+        with:
+          name: macos-export
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: app-pkg
+
+      - name: List downloaded .app
+        run: |
+          find app-pkg -maxdepth 3 | head -30
+          ls -lh app-pkg/campus-vpp-demo.app/Contents/MacOS/
+
+      - name: Launch .app and take screenshots
+        run: |
+          APP="$PWD/app-pkg/campus-vpp-demo.app"
+          BIN="$APP/Contents/MacOS/campus-vpp-demo"
+          # CI-downloaded apps carry a quarantine flag; strip it so the
+          # runner can launch the binary at all (still unsigned: on a
+          # real Mac first launch needs right-click > Open).
+          xattr -dr com.apple.quarantine "$APP" || true
+          mkdir -p shots
+          DRIVER=none
+          "$BIN" > /tmp/app-default.log 2>&1 &
+          PID=$!
+          echo "default driver pid $PID"
+          sleep 20
+          if kill -0 $PID 2>/dev/null; then
+            echo "app running with default driver"
+            DRIVER=default
+          else
+            echo "default driver launch failed, log tail:"
+            tail -40 /tmp/app-default.log || true
+            "$BIN" --rendering-driver opengl3 > /tmp/app-gl.log 2>&1 &
+            PID=$!
+            echo "opengl3 pid $PID"
+            sleep 20
+            if kill -0 $PID 2>/dev/null; then
+              echo "app running with opengl3"
+              DRIVER=opengl3
+            else
+              echo "opengl3 launch also failed, log tail:"
+              tail -40 /tmp/app-gl.log || true
+            fi
+          fi
+          if [ "$DRIVER" != "none" ]; then
+            screencapture -x "$PWD/shots/00-overview.png" || echo "SCREENCAPTURE FAILED"
+            sleep 10
+            screencapture -x "$PWD/shots/01-overview-later.png" || echo "SCREENCAPTURE FAILED"
+          fi
+          kill $PID 2>/dev/null || true
+          sleep 2
+          echo "driver=$DRIVER" | tee shots/driver.txt
+          ls -lh shots/ || true
+          echo "--- default log tail ---"
+          tail -20 /tmp/app-default.log || true
+          if [ -f /tmp/app-gl.log ]; then echo "--- gl log tail ---"; tail -20 /tmp/app-gl.log || true; fi
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-app-screenshots
+          path: shots/
+          retention-days: 30

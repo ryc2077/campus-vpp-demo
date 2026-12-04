@@ -1,0 +1,119 @@
+name: macOS export
+
+# Build an unsigned macOS .app with Godot 4.4 (no certificate, no
+# notarization). Gatekeeper will block a direct double-click on a
+# downloaded unsigned app: first launch must be right-click > Open.
+# Takes a git ref so the same HEAD as the Windows exe can be built.
+# Headless verify is expected to stay red on the 7 real fix2 items;
+# the export step runs anyway (if: always()) so a red verify never
+# blocks the .app — same rule as godot-verify.yml and windows-export.yml.
+# Acceptance is the .app running locally, not the Web export.
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Git ref to build (full 40-char commit SHA or branch)"
+        required: true
+        default: "a2d0b9b49c978ba9c3d88b8bfc8592562f943f33"
+
+jobs:
+  macos-export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install Godot 4.4 + export templates
+        run: |
+          mkdir -p ~/godot-cache ~/.local/share/godot/export_templates/4.4.stable
+          cd ~/godot-cache
+          if [ ! -x Godot_v4.4-stable_linux.x86_64 ]; then
+            curl -sL -o godot.zip https://github.com/godotengine/godot/releases/download/4.4-stable/Godot_v4.4-stable_linux.x86_64.zip
+            unzip -o -q godot.zip
+          fi
+          if [ ! -f templates.tpz ]; then
+            curl -sL -o templates.tpz https://github.com/godotengine/godot/releases/download/4.4-stable/Godot_v4.4-stable_export_templates.tpz
+          fi
+          rm -rf /tmp/tpl && mkdir -p /tmp/tpl && unzip -o -q templates.tpz -d /tmp/tpl
+          cp -r /tmp/tpl/templates/* ~/.local/share/godot/export_templates/4.4.stable/ 2>/dev/null || cp -r /tmp/tpl/* ~/.local/share/godot/export_templates/4.4.stable/
+          ls ~/.local/share/godot/export_templates/4.4.stable/ | grep -i macos
+          ~/godot-cache/Godot_v4.4-stable_linux.x86_64 --version
+
+      - name: Add macOS preset (if missing)
+        run: |
+          if grep -q 'name="macOS"' export_presets.cfg; then
+            echo "macOS preset already present, skipping append"
+          else
+            cat >> export_presets.cfg <<'PRESET_EOF'
+
+          [preset.2]
+
+          name="macOS"
+          platform="macOS"
+          runnable=true
+          dedicated_server=false
+          custom_features=""
+          export_filter="all_resources"
+          include_filter=""
+          exclude_filter="demo-godot/*"
+          export_path="export/macos/campus-vpp-demo.app"
+          encryption_include_filters=""
+          encryption_exclude_filters=""
+          encrypt_pck=false
+          encrypt_directory=false
+          script_export_mode=2
+
+          [preset.2.options]
+
+          custom_template/debug=""
+          custom_template/release=""
+          binary_format/architecture="universal"
+          codesign/enable=false
+          codesign/identity_type=0
+          codesign/identity=""
+          codesign/password=""
+          codesign/timestamp=true
+          codesign/timestamp_server_url=""
+          codesign/digest_algorithm=1
+          codesign/description=""
+          codesign/custom_options=PackedStringArray()
+          codesign/entitlements/custom_file=""
+          application/icon="res://icon.svg"
+          PRESET_EOF
+            echo "macOS preset appended"
+          fi
+          grep -A2 'name="macOS"' export_presets.cfg
+
+      - name: Import project (build script class cache)
+        timeout-minutes: 20
+        run: |
+          ~/godot-cache/Godot_v4.4-stable_linux.x86_64 --headless --path . --import
+          test -f .godot/global_script_class_cache.cfg && grep -c "class_name" .godot/global_script_class_cache.cfg || true
+
+      - name: Headless verify
+        timeout-minutes: 10
+        run: ~/godot-cache/Godot_v4.4-stable_linux.x86_64 --headless --path . -s tools/verify_fixes.gd
+
+      - name: Export macOS (unsigned .app, pck embedded)
+        if: always()
+        timeout-minutes: 30
+        run: |
+          mkdir -p export/macos
+          ~/godot-cache/Godot_v4.4-stable_linux.x86_64 --headless --path . --export-release "macOS" export/macos/campus-vpp-demo.app
+          ls -lh export/macos/
+          ls -lh export/macos/campus-vpp-demo.app/Contents/MacOS/
+          file export/macos/campus-vpp-demo.app/Contents/MacOS/campus-vpp-demo
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: macos-export
+          path: export/macos/
+          retention-days: 30

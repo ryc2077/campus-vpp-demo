@@ -95,6 +95,8 @@ jobs:
         run: ~/godot-cache/Godot_v4.4-stable_linux.x86_64 --headless --path . -s tools/verify_fixes.gd
 
       - name: Export Windows (single exe, pck embedded)
+        # verify 仍可能红在 7 个真实项上（预期内）；exe 照样要出，验收以 exe 为准
+        if: always()
         timeout-minutes: 30
         run: |
           mkdir -p export/windows
@@ -103,6 +105,7 @@ jobs:
           file export/windows/campus-vpp-demo.exe
 
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: windows-export
           path: export/windows/
