@@ -129,9 +129,15 @@ func build(p: Dictionary, weather: Dictionary) -> Dictionary:
 			# 不谷充（报告规则）：谷段只从电网购电，电池不动；
 			# 旧版谷段充电分支已删除（曾在谷段充到 0.90，与报告不符）。
 			g = net
-		elif (is_peak or net + evd > cap_line * 0.92) and pv_charged:
-			# 放电只在峰段、且当日已出现过光伏富余充电之后（CSV：放电 18:00–20:30）；
+		elif is_peak and h >= 18.0 and pv_charged:
+			# 放电只在晚峰 18:00 之后、且当日已出现过光伏富余充电（CSV：放电 18:00–20:30）。
+			# 午后净负荷低时不放电：报告 15:00 净负荷仅 13.2 kW、16:00 125.5、16:45 196.5，
+			# 旧逻辑一到峰段就放，15:00–16:45 把电放光、18:00 已回保留线（batt=0）。
+			# 晚峰净负荷 18:00 284.3、19:00 335.0（峰值）、20:30 287.3，才是放电窗口；
+			# Demo 以 100kW 满功率放，87.8 kWh 约 53 分钟放完（18:00–18:45），落在窗口内。
 			# 上午峰段 pv_charged 仍为 false，不放电（旧版 08:00 即放电的窗口已废弃）。
+			# （旧分支里的线路限值 net+evd > cap_line*0.92 已删：净负荷峰值仅约 350 kW，
+			# 远不到 2760 kW，该分支永不触发。）
 			var dis := minf(minf(params["pow"], maxf(0.0, soc - floor_soc) * params["cap"] * eff / DT), maxf(0.0, net - evd))
 			soc -= dis * DT / (params["cap"] * eff)
 			b = dis
