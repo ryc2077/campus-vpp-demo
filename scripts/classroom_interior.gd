@@ -41,10 +41,44 @@ func _build() -> void:
 	if inst != null:
 		inst.name = "ClassroomGLB"
 		add_child(inst)
+		_fix_chair_layout(inst)
 		_add_fill_light()
 		return
 	_build_procedural()
 	_add_fill_light()
+
+# 椅子布局修正（2026-12-05，断言 fix2-5）：GLB 里椅子在桌东侧（dx=+0.44），
+# 与桌并排成宽棕板，03 图只见椅背不见桌面。改为桌后南侧（dz=+0.50），
+# 桌椅同转 -90°（靠背与桌面悬挑朝南、学生面朝北对桌）。
+# dz=0.50 是网格唯一可行值：转后桌深（z）0.50、椅深（z）0.42，0.50+0.42=0.92<列距 1.00，
+# 两边各留约 4cm；南墙内面 z=3.63（最南一列椅背约 3.51）、东墙门均不挡。
+# 断言：dz 0.4–0.9、|dx|≤0.35。绝对量赋值，可重复调用（重建也不怕）。
+# 回退分支（程序化）本就椅在桌后 z+0.55，不走这里。
+func _fix_chair_layout(inst: Node) -> void:
+	var desks := {}
+	var chairs: Array = []
+	var stack: Array = [inst]
+	while not stack.is_empty():
+		var nd: Node = stack.pop_back()
+		for ch in nd.get_children():
+			stack.append(ch)
+		var mi := nd as MeshInstance3D
+		if mi == null:
+			continue
+		var nm := String(mi.name)
+		if nm.begins_with("desk_"):
+			desks[nm.substr(5)] = mi
+		elif nm.begins_with("chair_"):
+			chairs.append(mi)
+	for d in desks.values():
+		(d as Node3D).rotation.y = -PI / 2.0
+	for ch in chairs:
+		var key := String(ch.name).substr(6)
+		if not desks.has(key):
+			continue
+		var d := desks[key] as MeshInstance3D
+		ch.rotation.y = -PI / 2.0
+		ch.position = d.position + Vector3(0, 0, 0.50)
 
 # R2-T30 室内补光：两盏暖色聚光灯，水平对打南/北墙（BLENDER_MODELS.md §30）。
 # 只照室内：SpotLight3D 默认 spot_range=5m，灯在房间中心、锥角 120°，
