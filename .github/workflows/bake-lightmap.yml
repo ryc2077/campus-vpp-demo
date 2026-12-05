@@ -1,8 +1,10 @@
 name: Bake lightmap (Cycles)
 
 # Cycles DIFFUSE light-only bake (2048^2, 16 samples) on GitHub Actions.
-# Input .blend comes from the DRAFT release tag bake-input-v1 (never
-# committed to the repo: 107 MB, over the push-files blob limit).
+# Input .blend (107 MB) is committed as gzip chunks under tools/bake-input/
+# (2 x <= 35 MB, under the push-files blob limit) and reassembled +
+# sha256-verified in the workflow. The draft release bake-input-v1 is
+# NOT used by this route.
 # pilot = 12 objects at 1024^2, timing calibration only.
 # full  = 410 objects at 2048^2 + fresh-process GLB export.
 # Nothing here touches Demo files or publishes any release.
@@ -22,7 +24,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 360
     env:
-      BAKE_TAG: bake-input-v1
       BAKE_SHA256: 4315594460e99c87f415b6ddc3bf6025976405d944517721262cde4a00e1e1bd
       BAKE_SIZE_BYTES: '107164436'
     steps:
@@ -247,16 +248,12 @@ jobs:
           PYEOF
           python3 -c "import ast; ast.parse(open('bake_real_runner.py').read()); ast.parse(open('export_baked_runner.py').read()); print('runner scripts parse OK')"
 
-      - name: Download bake input from draft release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Reassemble bake input from repo chunks
         run: |
           set -euo pipefail
-          rel=$(curl -sSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/${{ github.repository }}/releases/tags/$BAKE_TAG")
-          echo "$rel" | python3 -c "import json,sys; d=json.load(sys.stdin); assert d.get('draft') is True, 'release is NOT a draft, aborting'; print('release draft confirmed, id', d['id'])"
-          asset_id=$(echo "$rel" | python3 -c "import json,sys; d=json.load(sys.stdin); print([a['id'] for a in d['assets'] if a['name']=='bake-real.blend'][0])")
-          echo "asset id: $asset_id"
-          curl -sSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/octet-stream" -o bake-real.blend "https://api.github.com/repos/${{ github.repository }}/releases/assets/$asset_id"
+          ls -la tools/bake-input/
+          cat tools/bake-input/bake-real.blend.gz.part-* > bake-real.blend.gz
+          gunzip bake-real.blend.gz
           echo "$BAKE_SHA256  bake-real.blend" | sha256sum -c -
           test "$(stat -c %s bake-real.blend)" = "$BAKE_SIZE_BYTES"
           ls -la bake-real.blend
