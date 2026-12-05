@@ -155,7 +155,8 @@ func _rebuild_sim() -> void:
 		# load_pk 338 kW = 96 点 CSV 总负荷峰值 337.9 kW（16:00，1129 包）；
 		# 旧值 1100 使负荷恒大于光伏、全日无光伏富余，电池永远充不上电——
 		# 报告规则（只用光伏富余充电）下放电条件永不触发，储能场景会死掉。
-		# 800kWp 光伏形状不变；对照表权威数仍以 strategies.json 为准。
+		# 光伏曲线用 96 点 CSV 实测列（总量 3399.9 kWh、峰值 495.5 kW），800kWp 仍为装机容量；
+		# 对照表权威数仍以 strategies.json 为准。
 		"pv_cap": float(bill_data["pv"]["capacity_kwp"]), "load_pk": 338.0,
 		"ac_set": 26.5, "ev_rate": 0.30,
 		"price_peak": float(bill_data["price"]["peak_yuan_per_kwh"]),
