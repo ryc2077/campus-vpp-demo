@@ -6,14 +6,14 @@ name: Bake lightmap (Cycles)
 # sha256-verified in the workflow. The draft release bake-input-v1 is
 # NOT used by this route.
 # pilot = 12 objects at 1024^2, timing calibration only.
-# full  = 410 objects at 2048^2 + fresh-process GLB export.
+# full  = 408 building objects + separate ground bake at 2048^2 + fresh-process GLB export.
 # Nothing here touches Demo files or publishes any release.
 
 on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'pilot = 12 objects at 1024^2 (calibration); full = 410 objects at 2048^2 + GLB export'
+        description: 'pilot = 12 objects at 1024^2 (calibration); full = 408 buildings + ground at 2048^2 + GLB export'
         required: true
         default: pilot
         type: choice
@@ -52,17 +52,37 @@ jobs:
           mkdir -p bake-out
           cat > bake_real_runner.py <<'PYEOF'
           # bake_real.py — REAL bake on a scratch copy of the fix3 blend (bake-real.blend).
-          # Bakes Cycles DIFFUSE light-only (direct+indirect, color OFF) for the bakeable
-          # set: visible mesh objects with a unique mesh, excluding grass (v5_grass*)
-          # and the 12 instanced tree/shrub meshes. 410 objects / 52,240 faces / 54 mats.
-          # 2048x2048 float, 16 samples, margin 16. Ground (s3_ground, mesh Cube.026)
-          # keeps its planar BakeUV (no SmartUV); everything else gets SmartUV BakeUV.
-          # NOTE (ground overlap): Cube.026's planar BakeUV covers the whole 0-1 space,
-          # so it shares texels with the 409 SmartUV islands. It is baked FIRST (cycle 1,
-          # ~8.5 min, full-image rays); buildings overwrite only their own islands, so
-          # the 409 buildings come out correct, but the GROUND's light in this image is
-          # partially overwritten and MUST NOT be sampled for S3_Ground in Godot.
-          # Outputs: EXR master + 8-bit JPG (light x0.5, q90) for Godot.
+          # Bakes Cycles DIFFUSE light-only (direct+indirect, color OFF).
+          # Bake set: visible mesh objects with a unique mesh, excluding grass (v5_grass*)
+          # and the 12 instanced tree/shrub meshes. 408 building objects / 52,234 faces.
+          # 2048x2048 float, 16 samples, margin 16.
+          #
+          # Phase 1 (FIX 2026-12-05, noise-diagnosis): the old bulk SmartUV collapsed.
+          # Measured on the full set: one bulk smart_project over 409 objects gave a
+          # BakeUV atlas total of 0.0013-0.0286 and the reference wall box Cube.321
+          # (s3_annex_meixuan) just 0.000007-0.000009 (~31-40 texels at 2048^2) -- every
+          # triangle sampled ~1 texel, grey/black at random (the facade speckle).
+          # Two extra causes found by measurement: (a) v6e_background (mesh Plane.002,
+          # a 4200x4200 single-face far-ground backdrop) holds 90.8% of the bake set's
+          # 3D area, so any area-proportional pack starves the buildings; it is NOT a
+          # building and is excluded from the bake set. (b) Per-object SmartUV was
+          # measured and REJECTED: on a 17-mesh subset its BakeUV areas sum to 6.66
+          # over a 1.0 atlas -- 6.7x overlap, guaranteed cross-talk.
+          # Fix: delete any pre-existing BakeUV layer on building meshes (collapsed
+          # layers from earlier rounds must go -- "keep if present" re-used them),
+          # fresh BakeUV per mesh, then ONE Lightmap Pack call over the building set
+          # (PREF_PACK_IN_ONE, BOX_DIV=12, MARGIN_DIV=0.01 -- the packer fills the
+          # shared atlas without overlap). Measured full-set result: atlas total
+          # 0.9357, Cube.321 0.008677 (~36,400 texels), median mesh 0.000163.
+          # Phase 1b asserts the atlas BEFORE any baking (see thresholds below).
+          #
+          # Ground (s3_ground, mesh Cube.026) is baked SEPARATELY into
+          # campus_ground_2048 (EXR+JPG) on its own full 0-1 planar BakeUV (area 2.0,
+          # kept as-is, asserted >= 1.9). It never shares the building atlas, so its
+          # light is never overwritten by building islands (the old single-image
+          # design's known defect). Building atlas: campus_light_2048 (EXR+JPG).
+          #
+          # Outputs: EXR masters + 8-bit JPGs (light x0.5, q90) for Godot.
           # After baking, active_render is flipped back to each mesh's ORIGINAL UV layer
           # so the glTF exporter keeps albedo textures on TEXCOORD_0 and BakeUV lands
           # on TEXCOORD_1. Saves the .blend copy; export runs in a SEPARATE process.
@@ -83,71 +103,182 @@ jobs:
           TREE_MESHES = {'Cube.250', 'Plane', 'Plane.001', 'Plane.007', 'v6c_pine_mesh',
               'v6c_ginkgo_mesh', 'baked_tree2_red_mesh', 'baked_tree2_yel_mesh',
               'baked_tree1_yel_mesh', 'v6c_shrub_mesh', 'v6c_hedge_mesh', 'v6c_gatebush_mesh'}
+          GROUND_MESH = 'Cube.026'  # s3_ground, baked separately on its own planar BakeUV
+          BACKGROUND_MESHES = {'Plane.002'}  # v6e_background: 4200x4200 far-ground backdrop, 90.8% of bake-set 3D area; not a building, excluded
 
           from collections import Counter
           vis = [o for o in D.objects if o.type == 'MESH' and not o.hide_render]
           users = Counter(o.data.name for o in vis)
           targets = [o for o in vis if not o.name.startswith('v5_grass')
-                     and o.data.name not in TREE_MESHES and users[o.data.name] == 1]
+                     and o.data.name not in TREE_MESHES and o.data.name not in BACKGROUND_MESHES
+                     and users[o.data.name] == 1]
           if BAKE_MAX_OBJECTS > 0:
               targets = sorted(targets, key=lambda o: o.name)[:BAKE_MAX_OBJECTS]
               log(f"pilot limit: BAKE_MAX_OBJECTS={BAKE_MAX_OBJECTS}, baking first {len(targets)} targets by name")
-          tfaces = sum(len(o.data.polygons) for o in targets)
-          tmats = set()
-          for o in targets:
+          ground_targets = [o for o in targets if o.data.name == GROUND_MESH]
+          building_targets = [o for o in targets if o.data.name != GROUND_MESH]
+          bfaces = sum(len(o.data.polygons) for o in building_targets)
+          gfaces = sum(len(o.data.polygons) for o in ground_targets)
+          bmats = set()
+          for o in building_targets:
               for m in o.data.materials:
                   if m:
-                      tmats.add(m.name)
-          log(f"bake set: objects={len(targets)} faces={tfaces} meshes={len(set(o.data.name for o in targets))} materials={len(tmats)}")
+                      bmats.add(m.name)
+          gmats = set()
+          for o in ground_targets:
+              for m in o.data.materials:
+                  if m:
+                      gmats.add(m.name)
+          log(f"bake set: buildings objects={len(building_targets)} faces={bfaces} meshes={len(set(o.data.name for o in building_targets))} materials={len(bmats)}; ground objects={len(ground_targets)} faces={gfaces} materials={len(gmats)}")
           log(f"sun={[(o.name, round(o.data.energy,2)) for o in D.objects if o.type=='LIGHT']} world_strength={sc.world.node_tree.nodes['Background'].inputs['Strength'].default_value if sc.world and sc.world.use_nodes else '?'}")
 
-          # --- Phase 1: BakeUV (SmartUV), skipping meshes that already have one
+          def uv_tri_area(me, layer_name='BakeUV'):
+              # Sum of triangle areas in UV space (fan triangulation of each polygon).
+              if layer_name not in me.uv_layers:
+                  return 0.0
+              uv = me.uv_layers[layer_name]
+              total = 0.0
+              for poly in me.polygons:
+                  pts = [uv.data[li].uv for li in poly.loop_indices]
+                  for i in range(1, len(pts) - 1):
+                      (x1, y1), (x2, y2), (x3, y3) = pts[0], pts[i], pts[i + 1]
+                      total += abs((x2 - x1) * (y3 - y1) - (x3 - x1) * (y2 - y1)) / 2.0
+              return total
+
+          # --- Phase 1: BakeUV via Lightmap Pack (shared atlas, no overlap)
+          # Ground keeps its planar BakeUV (full 0-1, area 2.0). Every building mesh
+          # gets a FRESH BakeUV: any pre-existing layer is deleted first, because the
+          # input .blend may carry collapsed layers from earlier rounds and the old
+          # "keep if present" branch re-used them verbatim.
           t1 = time.time()
           meshes = []
           for o in targets:
               if o.data not in meshes:
                   meshes.append(o.data)
-          pre_existing = [me for me in meshes if 'BakeUV' in me.uv_layers]
-          log(f"meshes with pre-existing BakeUV (kept as-is, no SmartUV): {[me.name for me in pre_existing]}")
           orig_uv = {}  # mesh -> original active_render layer name (or None)
           for me in meshes:
               ar = next((u for u in me.uv_layers if u.active_render), None)
               orig_uv[me.name] = ar.name if ar else None
-              if me in pre_existing:
+          for me in meshes:
+              if me.name == GROUND_MESH:
+                  assert 'BakeUV' in me.uv_layers, "ground Cube.026 has no BakeUV layer to keep"
                   me.uv_layers['BakeUV'].active_render = True
                   me.uv_layers.active = me.uv_layers['BakeUV']
-              else:
-                  me.uv_layers.new(name='BakeUV')
-                  me.uv_layers['BakeUV'].active_render = True
-                  me.uv_layers.active = me.uv_layers['BakeUV']
-          to_unwrap = [o for o in targets if o.data not in pre_existing]
+          n_deleted = 0
+          for me in meshes:
+              if me.name == GROUND_MESH:
+                  continue
+              if 'BakeUV' in me.uv_layers:
+                  me.uv_layers.remove(me.uv_layers['BakeUV'])
+                  n_deleted += 1
+              me.uv_layers.new(name='BakeUV')
+              me.uv_layers['BakeUV'].active_render = True
+              me.uv_layers.active = me.uv_layers['BakeUV']
+          log(f"Phase1 setup: deleted {n_deleted} pre-existing BakeUV layers on building meshes; ground planar BakeUV kept")
           bpy.ops.object.select_all(action='DESELECT')
-          for o in to_unwrap:
+          for o in building_targets:
               o.select_set(True)
-          if to_unwrap:
-              bpy.context.view_layer.objects.active = to_unwrap[0]
+          if building_targets:
+              bpy.context.view_layer.objects.active = building_targets[0]
               bpy.ops.object.mode_set(mode='EDIT')
               bpy.ops.mesh.select_all(action='SELECT')
-              bpy.ops.uv.smart_project(angle_limit=1.15192, island_margin=0.02)
+              bpy.ops.uv.lightmap_pack(PREF_CONTEXT='ALL_FACES', PREF_PACK_IN_ONE=True,
+                                       PREF_NEW_UVLAYER=False, PREF_BOX_DIV=12, PREF_MARGIN_DIV=0.01)
               bpy.ops.object.mode_set(mode='OBJECT')
-          log(f"Phase1 SmartUV done in {time.time()-t1:.1f}s ({len(to_unwrap)} objects unwrapped, {len(pre_existing)} meshes kept)")
+          log(f"Phase1 Lightmap Pack done in {time.time()-t1:.1f}s ({len(building_targets)} building objects)")
 
-          # --- Phase 2: bake 2048^2 float, DIFFUSE light-only, 16 samples
-          img = bpy.data.images.new('campus_light_2048', BAKE_SIZE, BAKE_SIZE, alpha=False, float_buffer=True)
-          n_mat = 0
-          no_node_mats = []
-          for mname in tmats:
-              m = D.materials.get(mname)
-              if m is None or not m.use_nodes:
-                  no_node_mats.append(mname)
-                  continue
-              nt = m.node_tree
-              tex = nt.nodes.new('ShaderNodeTexImage')
-              tex.image = img
-              nt.nodes.active = tex
-              tex.select = True
-              n_mat += 1
-          log(f"Phase2 setup: {n_mat} materials pointed at {BAKE_SIZE}^2 float image; no-node mats skipped: {no_node_mats}")
+          # --- Phase 1b: BakeUV area assertion -- fail here, before any long bake.
+          # Threshold basis (local Blender measurement on this exact .blend, full set):
+          #   good (Lightmap Pack, bg+ground excluded): total 0.9357, Cube.321 0.008677,
+          #     median mesh 0.000163, min 0.000003, zero meshes at 0.
+          #   collapsed (old bulk SmartUV): total 0.0013-0.0286, Cube.321 0.000007-0.000009.
+          #   total >= 0.5 is 18-380x above collapsed and ~2x below measured good.
+          #   Cube.321 >= 0.002 is 200x+ above collapsed and ~4x below measured good.
+          #   total <= 1.5 catches a silently skipped unwrap: uv_layers.new() copies
+          #   the original UV layer, so an un-unwrapped set measured 26328 here.
+          areas = {me.name: uv_tri_area(me) for me in meshes if me.name != GROUND_MESH}
+          vals = sorted(areas.values())
+          total_uv = sum(vals)
+          ref321 = areas.get('Cube.321')
+          log(f"Phase1b BakeUV areas: n={len(vals)} total={total_uv:.4f} min={vals[0]:.6f} median={vals[len(vals)//2]:.6f} max={vals[-1]:.4f} Cube.321={ref321}")
+          assert 0.5 <= total_uv <= 1.5, f"BakeUV atlas total {total_uv:.4f} outside [0.5, 1.5] -- unwrap collapsed or did not run"
+          assert all(v > 0 for v in vals), "some building mesh has zero BakeUV area"
+          if ref321 is not None:
+              assert ref321 >= 0.002, f"reference wall box Cube.321 BakeUV area {ref321:.6f} < 0.002 (collapsed)"
+          if ground_targets:
+              ga = uv_tri_area(D.meshes[GROUND_MESH])
+              log(f"Phase1b ground Cube.026 BakeUV area={ga:.4f} (planar full 0-1 must be ~2.0)")
+              assert ga >= 1.9, f"ground BakeUV area {ga:.4f} < 1.9, planar layer lost"
+          log("Phase1b BakeUV area assertion PASSED")
+
+          # --- Shared bake/save helpers (DIFFUSE direct+indirect, color OFF, margin 16)
+          def point_materials_at(img, mat_names, tag):
+              n_mat = 0
+              no_node_mats = []
+              for mname in mat_names:
+                  m = D.materials.get(mname)
+                  if m is None or not m.use_nodes:
+                      no_node_mats.append(mname)
+                      continue
+                  nt = m.node_tree
+                  tex = nt.nodes.new('ShaderNodeTexImage')
+                  tex.image = img
+                  nt.nodes.active = tex
+                  tex.select = True
+                  n_mat += 1
+              log(f"{tag} setup: {n_mat} materials pointed at {img.name}; no-node mats skipped: {no_node_mats}")
+
+          def do_bake(img, objects, tag):
+              bpy.ops.object.select_all(action='DESELECT')
+              for o in objects:
+                  o.select_set(True)
+              bpy.context.view_layer.objects.active = objects[0]
+              t2 = time.time()
+              bpy.ops.object.bake(type='DIFFUSE')
+              log(f"{tag} bake done in {time.time()-t2:.1f}s ({BAKE_SIZE}^2, 16 samples, DIFFUSE direct+indirect, color OFF)")
+              px = list(img.pixels)
+              n = len(px) // 4
+              mean = tuple(sum(px[i] for i in range(c, len(px), 4)) / n for c in range(3))
+              mx = max(max(px[i] for i in range(0, len(px), 4)), max(px[i] for i in range(1, len(px), 4)), max(px[i] for i in range(2, len(px), 4)))
+              nz = sum(1 for i in range(0, len(px), 4) if px[i] > 0.01) / n
+              log(f"{tag} stats: mean=({mean[0]:.3f},{mean[1]:.3f},{mean[2]:.3f}) max={mx:.3f} frac_nonblack={nz:.3f}")
+              assert nz > 0.05 and mx > 0.5, f"{tag} bake looks empty/black: frac={nz} max={mx}"
+
+          def save_exr(img, path, tag):
+              # FIX 2026-12-05 (run 47463778384 wrote black files): a generated image
+              # must be pack()ed before save(); save_render() writes from the disk
+              # cache and ignores the image's file_format (the ".exr" came out PNG).
+              # NOTE: pack() MUST run before filepath is set -- once filepath is set,
+              # pack() tries to read the file from disk and fails (local repro).
+              img.pack()
+              img.filepath = path
+              img.file_format = 'OPEN_EXR'
+              img.save()
+              log(f"{tag} saved EXR master {path} ({os.path.getsize(path)} B)")
+
+          def save_jpg(src_img, path, tag):
+              # Derive 8-bit JPG (light x0.5 -> 0..1 range, headroom to 2.0), q90.
+              # FIX 2026-12-05: same black-on-save bug as EXR -- pack() first (before
+              # filepath), then save_render(). NOTE: save() after pack() writes PNG
+              # bytes regardless of file_format, so JPG must go through save_render()
+              # with scene image_settings JPEG (set below).
+              import numpy as np
+              arr = np.array(src_img.pixels, dtype=np.float32).reshape(-1, 4)
+              rgb = np.clip(arr[:, :3] * 0.5, 0.0, 1.0)
+              out = np.empty_like(arr)
+              out[:, :3] = rgb
+              out[:, 3] = 1.0
+              jpg_img = bpy.data.images.new(src_img.name + '_jpg', BAKE_SIZE, BAKE_SIZE, alpha=False, float_buffer=False)
+              jpg_img.pixels.foreach_set(out.reshape(-1))
+              sc.render.image_settings.file_format = 'JPEG'
+              sc.render.image_settings.quality = 90
+              jpg_img.file_format = 'JPEG'
+              jpg_img.pack()
+              jpg_img.filepath = path
+              jpg_img.filepath_raw = path
+              jpg_img.save_render(path)
+              log(f"{tag} saved JPG {path} ({os.path.getsize(path)} B)")
+
           sc.render.engine = 'CYCLES'
           sc.cycles.device = 'CPU'
           sc.cycles.samples = 16
@@ -155,57 +286,24 @@ jobs:
           sc.render.bake.use_pass_indirect = True
           sc.render.bake.use_pass_color = False
           sc.render.bake.margin = 16
-          bpy.ops.object.select_all(action='DESELECT')
-          for o in targets:
-              o.select_set(True)
-          bpy.context.view_layer.objects.active = targets[0]
-          t2 = time.time()
-          bpy.ops.object.bake(type='DIFFUSE')
-          dt_bake = time.time() - t2
-          log(f"Phase2 bake done in {dt_bake:.1f}s ({BAKE_SIZE}^2, 16 samples, DIFFUSE direct+indirect, color OFF)")
-          px = list(img.pixels)
-          n = len(px) // 4
-          mean = tuple(sum(px[i] for i in range(c, len(px), 4)) / n for c in range(3))
-          mx = max(max(px[i] for i in range(0, len(px), 4)), max(px[i] for i in range(1, len(px), 4)), max(px[i] for i in range(2, len(px), 4)))
-          nz = sum(1 for i in range(0, len(px), 4) if px[i] > 0.01) / n
-          log(f"bake stats: mean=({mean[0]:.3f},{mean[1]:.3f},{mean[2]:.3f}) max={mx:.3f} frac_nonblack={nz:.3f}")
-          assert nz > 0.05 and mx > 0.5, f"bake looks empty/black: frac={nz} max={mx}"
-          exr_path = os.path.join(OUTDIR, "campus_light_2048.exr")
-          # FIX 2026-12-05 (run 47463778384 wrote black files): a generated image
-          # must be pack()ed before save(); save_render() writes from the disk
-          # cache and ignores the image's file_format (the ".exr" came out PNG).
-          # NOTE: pack() MUST run before filepath is set -- once filepath is set,
-          # pack() tries to read the file from disk and fails (local repro).
-          img.pack()
-          img.filepath = exr_path
-          img.file_format = 'OPEN_EXR'
-          img.save()
-          log(f"saved EXR master {exr_path} ({os.path.getsize(exr_path)} B)")
 
-          # --- Phase 3: derive 8-bit JPG (light x0.5 -> 0..1 range, headroom to 2.0), q90
-          import numpy as np
-          t3 = time.time()
-          arr = np.array(img.pixels, dtype=np.float32).reshape(-1, 4)
-          rgb = np.clip(arr[:, :3] * 0.5, 0.0, 1.0)
-          out = np.empty_like(arr)
-          out[:, :3] = rgb
-          out[:, 3] = 1.0
-          jpg_img = bpy.data.images.new('campus_light_2048_jpg', BAKE_SIZE, BAKE_SIZE, alpha=False, float_buffer=False)
-          jpg_img.pixels.foreach_set(out.reshape(-1))
-          sc.render.image_settings.file_format = 'JPEG'
-          sc.render.image_settings.quality = 90
-          jpg_img.file_format = 'JPEG'
-          for dest in (os.path.join(OUTDIR, "campus_light_2048.jpg"),):
-              # FIX 2026-12-05: same black-on-save bug as EXR -- pack() first
-              # (before filepath), then save_render(). NOTE: save() after pack()
-              # writes PNG bytes regardless of file_format, so JPG must go through
-              # save_render() with scene image_settings JPEG (set above).
-              jpg_img.pack()
-              jpg_img.filepath = dest
-              jpg_img.filepath_raw = dest
-              jpg_img.save_render(dest)
-              log(f"saved JPG {dest} ({os.path.getsize(dest)} B)")
-          log(f"Phase3 JPG derive done in {time.time()-t3:.1f}s")
+          # --- Phase 2: bake buildings into campus_light_2048
+          img = bpy.data.images.new('campus_light_2048', BAKE_SIZE, BAKE_SIZE, alpha=False, float_buffer=True)
+          point_materials_at(img, bmats, 'buildings')
+          do_bake(img, building_targets, 'buildings')
+          save_exr(img, os.path.join(OUTDIR, "campus_light_2048.exr"), 'buildings')
+          save_jpg(img, os.path.join(OUTDIR, "campus_light_2048.jpg"), 'buildings')
+
+          # --- Phase 2b: bake ground separately into campus_ground_2048
+          # (skipped in pilot: the first 12 targets by name contain no ground object)
+          if ground_targets:
+              gimg = bpy.data.images.new('campus_ground_2048', BAKE_SIZE, BAKE_SIZE, alpha=False, float_buffer=True)
+              point_materials_at(gimg, gmats, 'ground')
+              do_bake(gimg, ground_targets, 'ground')
+              save_exr(gimg, os.path.join(OUTDIR, "campus_ground_2048.exr"), 'ground')
+              save_jpg(gimg, os.path.join(OUTDIR, "campus_ground_2048.jpg"), 'ground')
+          else:
+              log("ground bake skipped: no ground object in this run's target set (pilot)")
 
           # --- Phase 4: flip active_render back to each mesh's ORIGINAL UV layer
           # (albedo textures must stay on TEXCOORD_0; BakeUV -> TEXCOORD_1 on export)
@@ -221,7 +319,6 @@ jobs:
           bpy.ops.wm.save_mainfile()
           log(f"saved working copy: {bpy.data.filepath} ({os.path.getsize(bpy.data.filepath)} B)")
           log(f"TOTAL bake wall time {time.time()-T0:.1f}s")
-
           PYEOF
           cat > export_baked_runner.py <<'PYEOF'
           # export_baked.py — Fresh-process re-export of the main GLB from the baked copy.
@@ -286,7 +383,7 @@ jobs:
           grep '\[BAKE\]' bake-out/pilot.log || true
           ls -la bake-out/
 
-      - name: Full bake (410 objects, 2048^2)
+      - name: Full bake (408 buildings + ground, 2048^2)
         if: ${{ inputs.mode == 'full' }}
         env:
           BAKE_OUTDIR: bake-out
@@ -315,15 +412,25 @@ jobs:
         # the in-memory stats assert passed while save_render() wrote black.
         # Re-read the files from disk (mean + max + real file type); fail the
         # job here if they are black, instead of trusting memory stats.
+        # Ground files only exist in full mode; verified when present.
         run: |
           set -euo pipefail
           file bake-out/campus_light_2048.exr bake-out/campus_light_2048.jpg
           file bake-out/campus_light_2048.exr | grep -qi 'openexr' || { echo "FAIL: EXR is not real OpenEXR"; exit 1; }
           file bake-out/campus_light_2048.jpg | grep -qi 'jpeg' || { echo "FAIL: JPG is not real JPEG"; exit 1; }
+          if [ -f bake-out/campus_ground_2048.exr ]; then
+            file bake-out/campus_ground_2048.exr bake-out/campus_ground_2048.jpg
+            file bake-out/campus_ground_2048.exr | grep -qi 'openexr' || { echo "FAIL: ground EXR is not real OpenEXR"; exit 1; }
+            file bake-out/campus_ground_2048.jpg | grep -qi 'jpeg' || { echo "FAIL: ground JPG is not real JPEG"; exit 1; }
+          fi
           cat > /tmp/verify_lightmaps.py <<'PYEOF'
           import bpy, os, sys
           ok = True
-          for rel in ("bake-out/campus_light_2048.exr", "bake-out/campus_light_2048.jpg"):
+          rels = ["bake-out/campus_light_2048.exr", "bake-out/campus_light_2048.jpg"]
+          for g in ("bake-out/campus_ground_2048.exr", "bake-out/campus_ground_2048.jpg"):
+              if os.path.exists(g):
+                  rels.append(g)
+          for rel in rels:
               path = os.path.abspath(rel)
               img = bpy.data.images.load(path)
               px = list(img.pixels)
@@ -360,6 +467,8 @@ jobs:
           path: |
             bake-out/campus_light_2048.exr
             bake-out/campus_light_2048.jpg
+            bake-out/campus_ground_2048.exr
+            bake-out/campus_ground_2048.jpg
             bake-out/overview-v6h-baked.glb
             bake-out/bake.log
             bake-out/export.log
