@@ -29,6 +29,11 @@ var transformer_group: Node3D
 var charge_group: Node3D
 var charge_glb_active := false # charge.glb 已接管充电区时，程序化充电组保持隐藏
 var overview_glb_active := false # overview.glb 已接管总览时，程序化宿主保持隐藏
+# 烘焙光照接线（2026-12-05 烘焙轮）：JPG 光 ×0.5，须补 ×2.0 增益。
+const BAKE_GAIN := 2.0 # 烤图是光 ×0.5（EXR 均值约 0.42–0.49 的一半），接线须补 ×2.0 才回到真光照
+var _bake_mats: Array[StandardMaterial3D] = [] # 接线复制出的 dup 材质（每烤过材质一个，原材质一律不动）
+var _bake_base_albedo: Array[Color] = [] # 与 _bake_mats 平行的原始 albedo（含 alpha），set_bake_light 由此重算
+var _bake_factor := 1.0 # 当前烘焙光因子（weather 每帧算出，main.gd 经 set_bake_light 传入）
 var _proc_overview_nodes: Array[Node] = [] # 程序化总览件（地面/道路/操场/池塘/树/旗门），overview.glb 成功后隐藏
 
 func build(data: Dictionary) -> void:
@@ -478,7 +483,8 @@ func set_night_windows(night_f: float) -> void:
 ## 户外变压器组 [140,38] 无 Blender 件（§6 缺口），始终保留程序化。
 func _load_scene_glbs() -> void:
 	# 总览：地面/道路/操场/池塘/树/旗门 + 全部宿主楼体（含配电房外壳）
-	if GlbLoader.attach(self, "overview", "OverviewGLB") != null:
+	var ov_glb := GlbLoader.attach(self, "overview", "OverviewGLB")
+	if ov_glb != null:
 		overview_glb_active = true
 		for n in _proc_overview_nodes:
 			n.visible = false
@@ -486,6 +492,7 @@ func _load_scene_glbs() -> void:
 			set_host_visible(id, false)
 		for arr in pv_arrays.values():
 			(arr as Node3D).visible = false # 光伏板已由导出线做到 overview-v6h.glb 里，不留程序化阵列重叠
+		_apply_baked_light(ov_glb)
 	# 草丛拆分（2026-12-05 画质线 fix3）：草单独出 overview-v6h-grass.glb，
 	# 与主 GLB 同坐标系、挂同一原点；加载失败时草坪只是变稀疏，不影响主场景
 	#（程序化总览里本来就没有草丛回退件，地面仍是程序化草坪底色）。
@@ -512,6 +519,75 @@ func _load_scene_glbs() -> void:
 		charge_group.visible = false
 		charge_glb_active = true
 		_build_charge_glb_soc_bars(ch_glb)
+
+## 烘焙光照接线（2026-12-05 烘焙轮）：把 campus_light_2048.jpg 以 detail 贴图
+## ×UV2 乘到烤过的表面上。GLB 实测：628 图元，225 个带 TEXCOORD_1（烤集），
+## 分属 53 个材质；其中 11 个材质同时被不带 TEXCOORD_1 的图元共用，绝不能
+## 直接改原材质——每个烤过的材质只复制一次（dup），只对烤过的表面调
+## set_surface_override_material(s, dup)，没烤过的面继续用原材质、不受影响。
+## detail 相乘 + unshaded：烤图即光照本身，unshaded 让它成为唯一光项，
+## 不再叠加太阳/天光（否则烤光与实时光双份）。S3_Ground 不在烤集里，天然跳过。
+func _apply_baked_light(overview_root: Node) -> void:
+	var bake_tex := load("res://assets/models/scenes/campus_light_2048.jpg") as Texture2D
+	if bake_tex == null:
+		push_warning("[CampusBuilder] 烘焙烤图 campus_light_2048.jpg 未找到，跳过烘焙接线（场景照常渲染，只是没烤光）")
+		return
+	var baked_surfaces := 0
+	var seen: Dictionary = {} # 原材质 instance_id -> 其 dup 在 _bake_mats 里的下标
+	var stack: Array[Node] = [overview_root]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		var mi := n as MeshInstance3D
+		if mi != null and mi.mesh != null:
+			for s in range(mi.mesh.get_surface_count()):
+				var arrs: Array = mi.mesh.surface_get_arrays(s)
+				var uv2_var: Variant = arrs[Mesh.ARRAY_TEX_UV2]
+				if uv2_var == null:
+					continue # 没烤过：不碰，继续用原材质
+				var uv2: PackedVector2Array = uv2_var
+				if uv2.is_empty():
+					continue # 没烤过：不碰，继续用原材质
+				var mat := mi.get_active_material(s) as StandardMaterial3D
+				if mat == null:
+					push_warning("[CampusBuilder] 烘焙接线：烤过表面 %s/%d 无 StandardMaterial3D，跳过" % [mi.name, s])
+					continue
+				var dup: StandardMaterial3D
+				var mid := mat.get_instance_id()
+				if seen.has(mid):
+					dup = _bake_mats[int(seen[mid])]
+				else:
+					dup = mat.duplicate() as StandardMaterial3D
+					dup.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+					dup.detail_enabled = true
+					dup.detail_albedo = bake_tex # Godot 4.4：detail albedo 贴图叫 detail_albedo，没有 detail_texture（那是 Godot 3 旧名，赋值只报 warning 且不生效）
+					dup.detail_uv_layer = BaseMaterial3D.DETAIL_UV_2
+					dup.detail_blend_mode = BaseMaterial3D.BLEND_MODE_MUL # Godot 4.4：detail 混合复用 BlendMode 枚举，乘法是 BLEND_MODE_MUL（无 DETAIL_BLEND_MULTIPLY）
+					# dup 出生即带 BAKE_GAIN（当前 _bake_factor 下），没等到第一帧
+					# set_bake_light 也已是正确亮度；之后只由 set_bake_light 按 base 重算。
+					var base_col: Color = mat.albedo_color
+					dup.albedo_color = Color(base_col.r * BAKE_GAIN * _bake_factor, base_col.g * BAKE_GAIN * _bake_factor, base_col.b * BAKE_GAIN * _bake_factor, base_col.a)
+					seen[mid] = _bake_mats.size()
+					_bake_mats.append(dup)
+					_bake_base_albedo.append(mat.albedo_color)
+				mi.set_surface_override_material(s, dup)
+				baked_surfaces += 1
+		for ch in n.get_children():
+			stack.append(ch)
+	print("[CampusBuilder] 烘焙接线：烤过面 %d，复制材质 %d（GLB 文件级 225 面 / 53 材质；运行时按节点计，共享网格复用，新导入实测 565 面）" % [baked_surfaces, _bake_mats.size()])
+	if baked_surfaces < 300 or _bake_mats.size() < 20:
+		push_warning("[CampusBuilder] 烘焙接线面数/材质数与预期差太多（面 %d / 材质 %d，预期约 565/53），请核查烤集" % [baked_surfaces, _bake_mats.size()])
+
+## 烘焙光随天气/昼夜调亮：只改接线复制出的 dup，原材质一律不动。
+## factor 由 weather_system.update_frame 每帧算出（晴天正午恰好 1.0），
+## main.gd _process 里经 campus.set_bake_light(weather.bake_factor) 传入。
+func set_bake_light(factor: float) -> void:
+	if absf(factor - _bake_factor) < 0.001:
+		return
+	_bake_factor = factor
+	var gain := BAKE_GAIN * factor
+	for i in range(_bake_mats.size()):
+		var base: Color = _bake_base_albedo[i]
+		_bake_mats[i].albedo_color = Color(base.r * gain, base.g * gain, base.b * gain, base.a)
 
 ## GLB 分支车顶 SOC 条（run 45297927902 修补：主场景车顶条缺失，回退分支有、主场景无）。
 ## 根因：charge.glb 加载成功时上面把整个程序化 charge_group 藏掉，车顶 SOC 条

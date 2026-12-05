@@ -38,6 +38,7 @@ var _flash_until := -1.0
 var _next_flash := 6.0
 var _t := 0.0
 var _sky: Sky
+var bake_factor := 1.0 # 烘焙光因子（update_frame 每帧算，main._process 经 campus.set_bake_light 传入）
 
 func setup(data: Dictionary, p_sun: DirectionalLight3D, p_env: WorldEnvironment) -> void:
 	presets = data["presets"]
@@ -279,6 +280,9 @@ func update_frame(hour: float, delta: float) -> void:
 	var daylight := clampf(sun_el * 1.7, 0.0, 1.0)
 	var wx_dim: float = 0.45 + 0.55 * float(current.get("pv_factor", 1.0))
 	var lf: float = current.get("light_factor", 1.0)
+	# 烘焙光因子：与太阳光同公式归一化（晴天正午分子 0.95 / 0.95 = 1.0），
+	# 供 campus.set_bake_light 用；暴雨清晨下限 0.05 钳住，烤光不灭。
+	bake_factor = clampf((0.15 + 0.80 * daylight) * wx_dim * lf / 0.95, 0.05, 1.2)
 	# F4 返工（2026-11-24）：晴天总览地面实测约 #9FFFCD、G 通道截顶，
 	# 远淡于 SPEC #69B45E。根因在 Godot 侧光照，不在贴图：
 	# 地面贴图均值实测正是 #69B45D、UV/法线正确；同 run 回退帧（程序化

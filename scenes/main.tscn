@@ -65,10 +65,10 @@ environment = SubResource("Environment_main")
 [node name="Sun" type="DirectionalLight3D" parent="."]
 transform = Transform3D(0.866025, -0.353553, 0.353553, 0, 0.707107, 0.707107, -0.5, -0.612372, 0.612372, 0, 80, 0)
 light_energy = 1.2
-# 2026-12-05 00:47 用户改方向：渲染拉满、验收改 exe/Mac，Forward+ 下开真实阴影
-#（PSSM 4 分割、420m 全覆盖）。旧锁“阴影必须关闭”是 GL Compatibility 下的
-# 探针结论（开阴影洗白地面），Forward+ 下不再适用；tools/verify_fixes.gd:1820
-# 的 shadow-off 断言需验证线同步更新。暴雨天光数值本轮不动。
+; 2026-12-05 00:47 用户改方向：渲染拉满、验收改 exe/Mac，Forward+ 下开真实阴影
+;（PSSM 4 分割、420m 全覆盖）。旧锁“阴影必须关闭”是 GL Compatibility 下的
+; 探针结论（开阴影洗白地面），Forward+ 下不再适用；tools/verify_fixes.gd:1820
+; 的 shadow-off 断言需验证线同步更新。暴雨天光数值本轮不动。
 shadow_enabled = true
 directional_shadow_mode = 2
 directional_shadow_max_distance = 420.0

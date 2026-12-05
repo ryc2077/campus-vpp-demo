@@ -608,6 +608,7 @@ func _process(delta: float) -> void:
 		rig.fly_to(scenes_data["overview"]["cam"], 500)
 	var st: Dictionary = sim.state_at(hour)
 	weather.update_frame(hour, delta)
+	campus.set_bake_light(weather.bake_factor)
 	_update_visuals(st, delta)
 	_update_clock(st)
 	var now_ms := Time.get_ticks_msec()

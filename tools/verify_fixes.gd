@@ -1586,11 +1586,15 @@ func _process(_delta: float) -> bool:
 				_wx_ok17 = false
 				_wx_bad17 += "label=" + str(snappedf(_contrast(_label_color(_wxl17), _wxl_bg17), 0.01)) + " "
 			_chk("fix2-4：天气条五档字与胶囊底对比度均 ≥4.5（修前未选中约 2.1）", _wx_ok17, _wx_bad17)
-			# ---- 草坪 / 树 / 地面（总览 GLB；回退分支跳过，CI 跑 GLB 路径）----
+			# ---- 草坪 / 树 / 地面（总览 GLB + 草 GLB；回退分支跳过，CI 跑 GLB 路径）----
 			var _ov17 = _main.get_node_or_null("Campus/OverviewGLB")
-			if _ov17 != null and GlbLoader.was_loaded("overview"):
+			var _ovg17 = _main.get_node_or_null("Campus/OverviewGrassGLB")
+			if (_ov17 != null and GlbLoader.was_loaded("overview")) or (_ovg17 != null and GlbLoader.was_loaded("grass")):
 				var _on17: Array = []
-				_collect_all(_ov17, _on17)
+				if _ov17 != null:
+					_collect_all(_ov17, _on17)
+				if _ovg17 != null:
+					_collect_all(_ovg17, _on17)
 				# 草：总数 + 10m 格中位密度（排除楼/操场/池塘/路/广场）。
 				var _grass_n17 := 0
 				var _cells17 := {}
@@ -1743,6 +1747,28 @@ func _process(_delta: float) -> bool:
 							_gnd_ok17 = false
 							_gnd_detail17 += str(_gm17.resource_name) + "=贴图均色 R" + str(snappedf(_gmr17, 0.01)) + " G" + str(snappedf(_gmg17, 0.01)) + " "
 				_chk("fix2 回归：总览地面贴图均色 G>R（绿地不惨白）", _gnd_found17 and _gnd_ok17, _gnd_detail17)
+				# ---- 烘焙接线（2026-12-05 烘焙轮）：带 UV2（TEXCOORD_1）的表面须已接线
+				# （detail 贴图 = campus_light_2048.jpg、UV2 层、MULTIPLY、UNSHADED）；
+				# 没 UV2 的面（S3_Ground 等）不审；草 GLB 没 UV2，天然跳过。
+				var _bake_n17 := 0
+				var _bake_bad17 := ""
+				for _n17 in _on17:
+					var _mi17 := _n17 as MeshInstance3D
+					if _mi17 == null or _mi17.mesh == null:
+						continue
+					for _si17 in range(_mi17.mesh.get_surface_count()):
+						var _arrs17: Array = _mi17.mesh.surface_get_arrays(_si17)
+						var _uv2v17: Variant = _arrs17[Mesh.ARRAY_TEX_UV2]
+						if _uv2v17 == null:
+							continue
+						var _uv2a17: PackedVector2Array = _uv2v17
+						if _uv2a17.is_empty():
+							continue
+						_bake_n17 += 1
+						var _bm17 := _mi17.get_active_material(_si17) as StandardMaterial3D
+						if _bm17 == null or not _bm17.detail_enabled or _bm17.detail_albedo == null or _bm17.detail_uv_layer != BaseMaterial3D.DETAIL_UV_2 or _bm17.detail_blend_mode != BaseMaterial3D.BLEND_MODE_MUL or _bm17.shading_mode != BaseMaterial3D.SHADING_MODE_UNSHADED:
+							_bake_bad17 += str(_mi17.name) + "/" + str(_si17) + " "
+				_chk("烘焙接线：带 UV2 表面数 >0 且全部已接线（detail×UV2×MULTIPLY×UNSHADED）", _bake_n17 > 0 and _bake_bad17 == "", "baked_surfaces=" + str(_bake_n17) + " bad=[" + _bake_bad17 + "]")
 			else:
 				print("fix2-6/7-SKIP: overview-v6h.glb 未加载，草/树/地面检查跳过，CI 跑 GLB 路径")
 			print("VERIFY-SUMMARY: PASS=", _passes, " FAIL=", _fails)
