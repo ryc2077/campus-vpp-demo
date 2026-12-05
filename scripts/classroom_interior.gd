@@ -70,8 +70,21 @@ func _fix_chair_layout(inst: Node) -> void:
 			desks[nm.substr(5)] = mi
 		elif nm.begins_with("chair_"):
 			chairs.append(mi)
+	var _desk_mat_done := false
 	for d in desks.values():
 		(d as Node3D).rotation.y = -PI / 2.0
+		# 桌面提亮（2026-12-05）：03 图里桌面与浅色地面几乎同色、看不见（fix2 同病，
+		# 只有烘焙轮的噪点让桌面显形）。desk_wood（mat 6）只被 48 张学生桌共用
+		# （mesh 73 prim 0），提亮 albedo（×纹理）让桌面暖亮、与地面区分。
+		# albedo_color >1 是 HDR 乘数，渲染时钳制，不发光。若桌面根本不渲染，
+		# 这招无效，CI 图会直接证明（再查渲染原因）。
+		if not _desk_mat_done:
+			_desk_mat_done = true
+			var dm := (d as MeshInstance3D).mesh as ArrayMesh
+			if dm != null and dm.get_surface_count() > 0:
+				var sm := dm.surface_get_material(0) as StandardMaterial3D
+				if sm != null:
+					sm.albedo_color = Color(1.4, 1.25, 1.05)
 	for ch in chairs:
 		var key := String(ch.name).substr(6)
 		if not desks.has(key):
