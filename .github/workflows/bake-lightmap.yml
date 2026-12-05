@@ -1,0 +1,330 @@
+name: Bake lightmap (Cycles)
+
+# Cycles DIFFUSE light-only bake (2048^2, 16 samples) on GitHub Actions.
+# Input .blend comes from the DRAFT release tag bake-input-v1 (never
+# committed to the repo: 107 MB, over the push-files blob limit).
+# pilot = 12 objects at 1024^2, timing calibration only.
+# full  = 410 objects at 2048^2 + fresh-process GLB export.
+# Nothing here touches Demo files or publishes any release.
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'pilot = 12 objects at 1024^2 (calibration); full = 410 objects at 2048^2 + GLB export'
+        required: true
+        default: pilot
+        type: choice
+        options: [pilot, full]
+
+jobs:
+  bake:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    env:
+      BAKE_TAG: bake-input-v1
+      BAKE_SHA256: 4315594460e99c87f415b6ddc3bf6025976405d944517721262cde4a00e1e1bd
+      BAKE_SIZE_BYTES: '107164436'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache Blender 4.2.0
+        uses: actions/cache@v4
+        with:
+          path: /tmp/blender-4.2.0-linux-x64
+          key: blender-4.2.0
+
+      - name: Install Blender 4.2.0
+        run: |
+          if [ ! -x /tmp/blender-4.2.0-linux-x64/blender ]; then
+            cd /tmp && curl -sL -o blender.tar.xz https://download.blender.org/release/Blender4.2/blender-4.2.0-linux-x64.tar.xz
+            tar -xf blender.tar.xz
+          fi
+          sudo apt-get update -qq && sudo apt-get install -y -qq \
+            xvfb libegl1 libgl1 libgl1-mesa-dri libglx-mesa0 libglvnd0 \
+            libglib2.0-0 libsm6 libice6 libx11-6 libxext6 libxi6 libxrender1 \
+            libxkbcommon0 libfontconfig1 libxcb1 > /dev/null
+          /tmp/blender-4.2.0-linux-x64/blender --version
+
+      - name: Write runner scripts
+        run: |
+          mkdir -p bake-out
+          cat > bake_real_runner.py <<'PYEOF'
+          # bake_real.py — REAL bake on a scratch copy of the fix3 blend (bake-real.blend).
+          # Bakes Cycles DIFFUSE light-only (direct+indirect, color OFF) for the bakeable
+          # set: visible mesh objects with a unique mesh, excluding grass (v5_grass*)
+          # and the 12 instanced tree/shrub meshes. 410 objects / 52,240 faces / 54 mats.
+          # 2048x2048 float, 16 samples, margin 16. Ground (s3_ground, mesh Cube.026)
+          # keeps its planar BakeUV (no SmartUV); everything else gets SmartUV BakeUV.
+          # NOTE (ground overlap): Cube.026's planar BakeUV covers the whole 0-1 space,
+          # so it shares texels with the 409 SmartUV islands. It is baked FIRST (cycle 1,
+          # ~8.5 min, full-image rays); buildings overwrite only their own islands, so
+          # the 409 buildings come out correct, but the GROUND's light in this image is
+          # partially overwritten and MUST NOT be sampled for S3_Ground in Godot.
+          # Outputs: EXR master + 8-bit JPG (light x0.5, q90) for Godot.
+          # After baking, active_render is flipped back to each mesh's ORIGINAL UV layer
+          # so the glTF exporter keeps albedo textures on TEXCOORD_0 and BakeUV lands
+          # on TEXCOORD_1. Saves the .blend copy; export runs in a SEPARATE process.
+          import bpy, time, os
+
+          T0 = time.time()
+          def log(m):
+              print(f"[BAKE] {time.time()-T0:7.1f}s {m}", flush=True)
+
+          D = bpy.data
+          sc = bpy.context.scene
+          OUTDIR = os.path.abspath(os.environ.get("BAKE_OUTDIR", "."))
+          # RUNNER: no JPG_DEST (demo-godot path does not exist on runner); JPG goes to OUTDIR only.
+          os.makedirs(OUTDIR, exist_ok=True)
+          BAKE_SIZE = int(os.environ.get("BAKE_SIZE", "2048"))
+          BAKE_MAX_OBJECTS = int(os.environ.get("BAKE_MAX_OBJECTS", "0"))  # 0 = full set; pilot sets 12
+
+          TREE_MESHES = {'Cube.250', 'Plane', 'Plane.001', 'Plane.007', 'v6c_pine_mesh',
+              'v6c_ginkgo_mesh', 'baked_tree2_red_mesh', 'baked_tree2_yel_mesh',
+              'baked_tree1_yel_mesh', 'v6c_shrub_mesh', 'v6c_hedge_mesh', 'v6c_gatebush_mesh'}
+
+          from collections import Counter
+          vis = [o for o in D.objects if o.type == 'MESH' and not o.hide_render]
+          users = Counter(o.data.name for o in vis)
+          targets = [o for o in vis if not o.name.startswith('v5_grass')
+                     and o.data.name not in TREE_MESHES and users[o.data.name] == 1]
+          if BAKE_MAX_OBJECTS > 0:
+              targets = sorted(targets, key=lambda o: o.name)[:BAKE_MAX_OBJECTS]
+              log(f"pilot limit: BAKE_MAX_OBJECTS={BAKE_MAX_OBJECTS}, baking first {len(targets)} targets by name")
+          tfaces = sum(len(o.data.polygons) for o in targets)
+          tmats = set()
+          for o in targets:
+              for m in o.data.materials:
+                  if m:
+                      tmats.add(m.name)
+          log(f"bake set: objects={len(targets)} faces={tfaces} meshes={len(set(o.data.name for o in targets))} materials={len(tmats)}")
+          log(f"sun={[(o.name, round(o.data.energy,2)) for o in D.objects if o.type=='LIGHT']} world_strength={sc.world.node_tree.nodes['Background'].inputs['Strength'].default_value if sc.world and sc.world.use_nodes else '?'}")
+
+          # --- Phase 1: BakeUV (SmartUV), skipping meshes that already have one
+          t1 = time.time()
+          meshes = []
+          for o in targets:
+              if o.data not in meshes:
+                  meshes.append(o.data)
+          pre_existing = [me for me in meshes if 'BakeUV' in me.uv_layers]
+          log(f"meshes with pre-existing BakeUV (kept as-is, no SmartUV): {[me.name for me in pre_existing]}")
+          orig_uv = {}  # mesh -> original active_render layer name (or None)
+          for me in meshes:
+              ar = next((u for u in me.uv_layers if u.active_render), None)
+              orig_uv[me.name] = ar.name if ar else None
+              if me in pre_existing:
+                  me.uv_layers['BakeUV'].active_render = True
+                  me.uv_layers.active = me.uv_layers['BakeUV']
+              else:
+                  me.uv_layers.new(name='BakeUV')
+                  me.uv_layers['BakeUV'].active_render = True
+                  me.uv_layers.active = me.uv_layers['BakeUV']
+          to_unwrap = [o for o in targets if o.data not in pre_existing]
+          bpy.ops.object.select_all(action='DESELECT')
+          for o in to_unwrap:
+              o.select_set(True)
+          if to_unwrap:
+              bpy.context.view_layer.objects.active = to_unwrap[0]
+              bpy.ops.object.mode_set(mode='EDIT')
+              bpy.ops.mesh.select_all(action='SELECT')
+              bpy.ops.uv.smart_project(angle_limit=1.15192, island_margin=0.02)
+              bpy.ops.object.mode_set(mode='OBJECT')
+          log(f"Phase1 SmartUV done in {time.time()-t1:.1f}s ({len(to_unwrap)} objects unwrapped, {len(pre_existing)} meshes kept)")
+
+          # --- Phase 2: bake 2048^2 float, DIFFUSE light-only, 16 samples
+          img = bpy.data.images.new('campus_light_2048', BAKE_SIZE, BAKE_SIZE, alpha=False, float_buffer=True)
+          n_mat = 0
+          no_node_mats = []
+          for mname in tmats:
+              m = D.materials.get(mname)
+              if m is None or not m.use_nodes:
+                  no_node_mats.append(mname)
+                  continue
+              nt = m.node_tree
+              tex = nt.nodes.new('ShaderNodeTexImage')
+              tex.image = img
+              nt.nodes.active = tex
+              tex.select = True
+              n_mat += 1
+          log(f"Phase2 setup: {n_mat} materials pointed at {BAKE_SIZE}^2 float image; no-node mats skipped: {no_node_mats}")
+          sc.render.engine = 'CYCLES'
+          sc.cycles.device = 'CPU'
+          sc.cycles.samples = 16
+          sc.render.bake.use_pass_direct = True
+          sc.render.bake.use_pass_indirect = True
+          sc.render.bake.use_pass_color = False
+          sc.render.bake.margin = 16
+          bpy.ops.object.select_all(action='DESELECT')
+          for o in targets:
+              o.select_set(True)
+          bpy.context.view_layer.objects.active = targets[0]
+          t2 = time.time()
+          bpy.ops.object.bake(type='DIFFUSE')
+          dt_bake = time.time() - t2
+          log(f"Phase2 bake done in {dt_bake:.1f}s ({BAKE_SIZE}^2, 16 samples, DIFFUSE direct+indirect, color OFF)")
+          px = list(img.pixels)
+          n = len(px) // 4
+          mean = tuple(sum(px[i] for i in range(c, len(px), 4)) / n for c in range(3))
+          mx = max(max(px[i] for i in range(0, len(px), 4)), max(px[i] for i in range(1, len(px), 4)), max(px[i] for i in range(2, len(px), 4)))
+          nz = sum(1 for i in range(0, len(px), 4) if px[i] > 0.01) / n
+          log(f"bake stats: mean=({mean[0]:.3f},{mean[1]:.3f},{mean[2]:.3f}) max={mx:.3f} frac_nonblack={nz:.3f}")
+          assert nz > 0.05 and mx > 0.5, f"bake looks empty/black: frac={nz} max={mx}"
+          exr_path = os.path.join(OUTDIR, "campus_light_2048.exr")
+          img.filepath = exr_path
+          img.file_format = 'OPEN_EXR'
+          img.save_render(exr_path)
+          log(f"saved EXR master {exr_path} ({os.path.getsize(exr_path)} B)")
+
+          # --- Phase 3: derive 8-bit JPG (light x0.5 -> 0..1 range, headroom to 2.0), q90
+          import numpy as np
+          t3 = time.time()
+          arr = np.array(img.pixels, dtype=np.float32).reshape(-1, 4)
+          rgb = np.clip(arr[:, :3] * 0.5, 0.0, 1.0)
+          out = np.empty_like(arr)
+          out[:, :3] = rgb
+          out[:, 3] = 1.0
+          jpg_img = bpy.data.images.new('campus_light_2048_jpg', BAKE_SIZE, BAKE_SIZE, alpha=False, float_buffer=False)
+          jpg_img.pixels.foreach_set(out.reshape(-1))
+          sc.render.image_settings.file_format = 'JPEG'
+          sc.render.image_settings.quality = 90
+          jpg_img.file_format = 'JPEG'
+          for dest in (os.path.join(OUTDIR, "campus_light_2048.jpg"),):
+              jpg_img.filepath = dest
+              jpg_img.filepath_raw = dest
+              jpg_img.save_render(dest)
+              log(f"saved JPG {dest} ({os.path.getsize(dest)} B)")
+          log(f"Phase3 JPG derive done in {time.time()-t3:.1f}s")
+
+          # --- Phase 4: flip active_render back to each mesh's ORIGINAL UV layer
+          # (albedo textures must stay on TEXCOORD_0; BakeUV -> TEXCOORD_1 on export)
+          flipped = 0
+          for me in meshes:
+              orig = orig_uv.get(me.name)
+              if orig and orig in me.uv_layers and orig != 'BakeUV':
+                  me.uv_layers[orig].active_render = True
+                  me.uv_layers.active = me.uv_layers[orig]
+                  flipped += 1
+          log(f"Phase4 flipped active_render back to original UV on {flipped} meshes (BakeUV kept as 2nd layer)")
+
+          bpy.ops.wm.save_mainfile()
+          log(f"saved working copy: {bpy.data.filepath} ({os.path.getsize(bpy.data.filepath)} B)")
+          log(f"TOTAL bake wall time {time.time()-T0:.1f}s")
+
+          PYEOF
+          cat > export_baked_runner.py <<'PYEOF'
+          # export_baked.py — Fresh-process re-export of the main GLB from the baked copy.
+          # Same selection + settings as fix3_bake_export.py section D (grass excluded).
+          # Exports to overview-v6h-baked.glb FIRST (never overwrites the live GLB here);
+          # replace only after the size check (<= 39,000,000 B) and a render check pass.
+          # Usage: blender -b bake-real.blend --python export_baked.py
+          import bpy, os
+
+          def log(m):
+              print(f"[EXPORT-BAKED] {m}", flush=True)
+
+          OUTDIR = os.path.abspath(os.environ.get("BAKE_OUTDIR", "."))  # RUNNER: was absolute demo-godot BASE
+          OUT_GLB = os.path.join(OUTDIR, "overview-v6h-baked.glb")
+
+          bpy.ops.object.select_all(action='DESELECT')
+          n_sel = 0
+          for o in bpy.context.view_layer.objects:
+              is_grass = o.name.startswith('v5_grass')
+              if is_grass:
+                  continue
+              if o.type in ('MESH', 'CURVE', 'FONT') and not o.hide_render:
+                  o.select_set(True)
+                  n_sel += 1
+              elif o.type == 'EMPTY' and o.instance_collection and not o.hide_render:
+                  o.select_set(True)
+                  n_sel += 1
+          log(f"selected {n_sel} objects for main export (grass excluded)")
+          bpy.ops.export_scene.gltf(filepath=OUT_GLB, export_format='GLB',
+                                     export_apply=True, use_selection=True, export_yup=True)
+          sz = os.path.getsize(OUT_GLB)
+          log(f"exported {OUT_GLB} ({sz} B, limit 39,000,000 B, {'PASS' if sz <= 39000000 else 'OVER by ' + str(sz - 39000000) + ' B'})")
+          log("DONE (blend NOT saved)")
+
+          PYEOF
+          python3 -c "import ast; ast.parse(open('bake_real_runner.py').read()); ast.parse(open('export_baked_runner.py').read()); print('runner scripts parse OK')"
+
+      - name: Download bake input from draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          rel=$(curl -sSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/${{ github.repository }}/releases/tags/$BAKE_TAG")
+          echo "$rel" | python3 -c "import json,sys; d=json.load(sys.stdin); assert d.get('draft') is True, 'release is NOT a draft, aborting'; print('release draft confirmed, id', d['id'])"
+          asset_id=$(echo "$rel" | python3 -c "import json,sys; d=json.load(sys.stdin); print([a['id'] for a in d['assets'] if a['name']=='bake-real.blend'][0])")
+          echo "asset id: $asset_id"
+          curl -sSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/octet-stream" -o bake-real.blend "https://api.github.com/repos/${{ github.repository }}/releases/assets/$asset_id"
+          echo "$BAKE_SHA256  bake-real.blend" | sha256sum -c -
+          test "$(stat -c %s bake-real.blend)" = "$BAKE_SIZE_BYTES"
+          ls -la bake-real.blend
+
+      - name: Pilot bake (12 objects, 1024^2)
+        if: ${{ inputs.mode == 'pilot' }}
+        env:
+          BAKE_OUTDIR: bake-out
+          BAKE_SIZE: '1024'
+          BAKE_MAX_OBJECTS: '12'
+        run: |
+          set -euo pipefail
+          echo "--- runner ---"
+          nproc
+          free -h
+          echo "--- bake ---"
+          /tmp/blender-4.2.0-linux-x64/blender -b bake-real.blend --python bake_real_runner.py 2>&1 | tee bake-out/pilot.log
+          echo "--- [BAKE] summary ---"
+          grep '\[BAKE\]' bake-out/pilot.log || true
+          ls -la bake-out/
+
+      - name: Full bake (410 objects, 2048^2)
+        if: ${{ inputs.mode == 'full' }}
+        env:
+          BAKE_OUTDIR: bake-out
+        run: |
+          set -euo pipefail
+          echo "--- runner ---"
+          nproc
+          free -h
+          echo "--- bake ---"
+          /tmp/blender-4.2.0-linux-x64/blender -b bake-real.blend --python bake_real_runner.py 2>&1 | tee bake-out/bake.log
+          echo "--- [BAKE] summary ---"
+          grep '\[BAKE\]' bake-out/bake.log || true
+          ls -la bake-out/
+
+      - name: Export baked GLB (fresh process)
+        if: ${{ inputs.mode == 'full' }}
+        env:
+          BAKE_OUTDIR: bake-out
+        run: |
+          set -euo pipefail
+          /tmp/blender-4.2.0-linux-x64/blender -b bake-real.blend --python export_baked_runner.py 2>&1 | tee bake-out/export.log
+          ls -la bake-out/
+
+      - name: Upload pilot artifacts
+        if: ${{ always() && inputs.mode == 'pilot' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: bake-pilot
+          path: |
+            bake-out/campus_light_2048.exr
+            bake-out/campus_light_2048.jpg
+            bake-out/pilot.log
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload full artifacts
+        if: ${{ always() && inputs.mode == 'full' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: bake-full
+          path: |
+            bake-out/campus_light_2048.exr
+            bake-out/campus_light_2048.jpg
+            bake-out/overview-v6h-baked.glb
+            bake-out/bake.log
+            bake-out/export.log
+            bake-real.blend
+          if-no-files-found: error
+          retention-days: 30
