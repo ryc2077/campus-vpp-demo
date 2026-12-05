@@ -171,9 +171,15 @@ jobs:
           log(f"bake stats: mean=({mean[0]:.3f},{mean[1]:.3f},{mean[2]:.3f}) max={mx:.3f} frac_nonblack={nz:.3f}")
           assert nz > 0.05 and mx > 0.5, f"bake looks empty/black: frac={nz} max={mx}"
           exr_path = os.path.join(OUTDIR, "campus_light_2048.exr")
+          # FIX 2026-12-05 (run 47463778384 wrote black files): a generated image
+          # must be pack()ed before save(); save_render() writes from the disk
+          # cache and ignores the image's file_format (the ".exr" came out PNG).
+          # NOTE: pack() MUST run before filepath is set -- once filepath is set,
+          # pack() tries to read the file from disk and fails (local repro).
+          img.pack()
           img.filepath = exr_path
           img.file_format = 'OPEN_EXR'
-          img.save_render(exr_path)
+          img.save()
           log(f"saved EXR master {exr_path} ({os.path.getsize(exr_path)} B)")
 
           # --- Phase 3: derive 8-bit JPG (light x0.5 -> 0..1 range, headroom to 2.0), q90
@@ -190,6 +196,11 @@ jobs:
           sc.render.image_settings.quality = 90
           jpg_img.file_format = 'JPEG'
           for dest in (os.path.join(OUTDIR, "campus_light_2048.jpg"),):
+              # FIX 2026-12-05: same black-on-save bug as EXR -- pack() first
+              # (before filepath), then save_render(). NOTE: save() after pack()
+              # writes PNG bytes regardless of file_format, so JPG must go through
+              # save_render() with scene image_settings JPEG (set above).
+              jpg_img.pack()
               jpg_img.filepath = dest
               jpg_img.filepath_raw = dest
               jpg_img.save_render(dest)
@@ -298,6 +309,36 @@ jobs:
           set -euo pipefail
           /tmp/blender-4.2.0-linux-x64/blender -b bake-real.blend --python export_baked_runner.py 2>&1 | tee bake-out/export.log
           ls -la bake-out/
+
+      - name: Verify saved lightmaps are non-black (re-read from disk)
+        # FIX 2026-12-05: run 47463778384 was green with BLACK files on disk --
+        # the in-memory stats assert passed while save_render() wrote black.
+        # Re-read the files from disk (mean + max + real file type); fail the
+        # job here if they are black, instead of trusting memory stats.
+        run: |
+          set -euo pipefail
+          file bake-out/campus_light_2048.exr bake-out/campus_light_2048.jpg
+          file bake-out/campus_light_2048.exr | grep -qi 'openexr' || { echo "FAIL: EXR is not real OpenEXR"; exit 1; }
+          file bake-out/campus_light_2048.jpg | grep -qi 'jpeg' || { echo "FAIL: JPG is not real JPEG"; exit 1; }
+          cat > /tmp/verify_lightmaps.py <<'PYEOF'
+          import bpy, os, sys
+          ok = True
+          for rel in ("bake-out/campus_light_2048.exr", "bake-out/campus_light_2048.jpg"):
+              path = os.path.abspath(rel)
+              img = bpy.data.images.load(path)
+              px = list(img.pixels)
+              n = len(px) // 4
+              mean = tuple(sum(px[i] for i in range(c, len(px), 4)) / n for c in range(3))
+              mx = max(max(px[i] for i in range(0, len(px), 4)), max(px[i] for i in range(1, len(px), 4)), max(px[i] for i in range(2, len(px), 4)))
+              print(f"[VERIFY] {rel}: size={img.size[:]} mean=({mean[0]:.4f},{mean[1]:.4f},{mean[2]:.4f}) max={mx:.4f}", flush=True)
+              if not (mx > 0.1 and max(mean) > 0.01):
+                  print(f"[VERIFY] FAIL {rel} is black on disk (mean={mean} max={mx})", flush=True)
+                  ok = False
+          if not ok:
+              sys.exit(1)
+          print("[VERIFY] lightmaps non-black OK")
+          PYEOF
+          /tmp/blender-4.2.0-linux-x64/blender -b --factory-startup --python /tmp/verify_lightmaps.py
 
       - name: Upload pilot artifacts
         if: ${{ always() && inputs.mode == 'pilot' }}
