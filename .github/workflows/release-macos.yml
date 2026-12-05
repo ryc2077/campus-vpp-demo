@@ -1,0 +1,68 @@
+name: Release macOS dmg
+
+# Publish the Mac dmg as a GitHub Release asset on an existing release tag.
+# Takes the dmg from a macos-export run artifact and uploads it with
+# the runner's gh CLI (GITHUB_TOKEN) — never upload the ~860MB dmg from a
+# local machine. The downloaded dmg is verified (size + SHA-256, passed as
+# dispatch inputs) before upload, so a wrong file can never be published.
+# The release tag must already exist (created by the Release Windows exe
+# workflow); this job only attaches the dmg asset.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag that already exists (e.g. v2026.12.05)"
+        required: true
+        default: "v2026.12.05"
+      run_id:
+        description: "macos-export run id to take the dmg from"
+        required: true
+        default: "47523386893"
+      artifact:
+        description: "Artifact name in that run"
+        required: true
+        default: "macos-dmg"
+      dmg_size:
+        description: "Expected dmg size in bytes (from the macos-export artifact)"
+        required: true
+      dmg_sha256:
+        description: "Expected dmg SHA-256 (from the macos-export artifact)"
+        required: true
+
+jobs:
+  release-macos:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download dmg artifact from macos-export run
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.artifact }}
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: dmg-pkg
+
+      - name: Verify downloaded dmg (size + SHA-256)
+        run: |
+          ls -lh dmg-pkg/
+          test -f dmg-pkg/campus-vpp-demo.dmg
+          DMG_SIZE=$(stat -c%s dmg-pkg/campus-vpp-demo.dmg)
+          echo "dmg size: $DMG_SIZE"
+          test "$DMG_SIZE" = "${{ inputs.dmg_size }}"
+          DMG_SHA=$(sha256sum dmg-pkg/campus-vpp-demo.dmg | awk '{print $1}')
+          echo "dmg sha256: $DMG_SHA"
+          test "$DMG_SHA" = "${{ inputs.dmg_sha256 }}"
+
+      - name: Upload dmg to the existing release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload "${{ inputs.tag }}" \
+            --repo ryc2077/campus-vpp-demo \
+            --clobber \
+            dmg-pkg/campus-vpp-demo.dmg
