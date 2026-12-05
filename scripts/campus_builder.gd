@@ -507,6 +507,7 @@ func _load_scene_glbs() -> void:
 		for arr in pv_arrays.values():
 			(arr as Node3D).visible = false # 光伏板已由导出线做到 overview-v6h.glb 里，不留程序化阵列重叠
 		_apply_baked_light(ov_glb)
+		_tint_missing_bark(ov_glb)
 	# 草丛拆分（2026-12-05 画质线 fix3）：草单独出 overview-v6h-grass.glb，
 	# 与主 GLB 同坐标系、挂同一原点；加载失败时草坪只是变稀疏，不影响主场景
 	#（程序化总览里本来就没有草丛回退件，地面仍是程序化草坪底色）。
@@ -533,6 +534,37 @@ func _load_scene_glbs() -> void:
 		charge_group.visible = false
 		charge_glb_active = true
 		_build_charge_glb_soc_bars(ch_glb)
+
+## 树皮补色（2026-12-05 噪点修复线跟进）：Material.001 是 291 处树干/树枝
+## 的树皮材质，.blend 里它的 Base Color 连着 bark003-color.jpg，但那张图
+## 没打包进 .blend（绝对路径），Actions runner 上导出时找不到 → GLB 里该
+## 材质既无贴图也无 baseColorFactor，Godot 按默认白色渲染，整片树成了白
+## 色光秃枝干（Blender 里是灰褐树皮，bark003 均值约 0.475）。接线不碰树，
+## 所以防线修不了它；这里运行时补色：只有无贴图的 Material.001 才染成
+## 树皮均值色，有贴图的新 GLB 不动（治标；治本是把图打包进 .blend 重导出）。
+## 只染原材质（树不在接线集里，不产生 dup，不干扰 _bake_mats）。
+func _tint_missing_bark(overview_root: Node) -> void:
+	var done := {}
+	var stack: Array[Node] = [overview_root]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		var mi := n as MeshInstance3D
+		if mi != null and mi.mesh != null:
+			for s in range(mi.mesh.get_surface_count()):
+				var mat := mi.get_active_material(s) as StandardMaterial3D
+				if mat == null or mat.resource_name != "Material.001":
+					continue
+				if mat.albedo_texture != null:
+					continue # 新 GLB 带树皮贴图了，不用补
+				var mid := mat.get_instance_id()
+				if done.has(mid):
+					continue
+				done[mid] = true
+				mat.albedo_color = Color(0.475, 0.472, 0.475, mat.albedo_color.a)
+		for ch in n.get_children():
+			stack.append(ch)
+	if not done.is_empty():
+		print("[CampusBuilder] 树皮补色：Material.001（无贴图）%d 个材质染成 bark003 均值色" % done.size())
 
 ## 烘焙光照接线（2026-12-05 噪点修复线）：把烤图以 detail 贴图 ×UV2 乘到
 ## 真正烤过的表面上。每个烤过的材质只复制一次（dup），只对烤过的表面调
