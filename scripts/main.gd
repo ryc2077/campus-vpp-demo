@@ -131,6 +131,7 @@ func _ready() -> void:
 	else:
 		_shell_mat = (campus.storage_shell[0].material_override as StandardMaterial3D) if not campus.storage_shell.is_empty() else null
 	_apply_url_params()
+	_apply_shadow_switch()
 	labels.debug_shot = _shot_mode # Round 2：shot 模式才打印标签去重叠诊断
 	_setup_glass()
 	if ui_font != null:
@@ -301,6 +302,19 @@ func _apply_url_params() -> void:
 	# 会把场景面板顶到 ABC 底边之下）。
 	if params.has("abc"):
 		call_deferred("_deferred_open_abc")
+
+## 阴影开/关对照开关（2026-12-05 噪点修复线）：03 教室噪点首要怀疑是 PSSM
+## 阴影痤疮（未证实），需开/关对照截图定论。开关默认关着（生产不受影响）：
+## Web 导出用 ?shadows=0（shots_all.sh 的 03b 对照帧），桌面 exe/Mac 用环境
+## 变量 SHADOWS_OFF=1。只关太阳阴影，不动其他光照/天气；verify 的 sun
+## shadow-on 断言跑在默认态，不受影响。
+func _apply_shadow_switch() -> void:
+	var off := str(OS.get_environment("SHADOWS_OFF")) in ["1", "true", "on"]
+	if not off and OS.has_feature("web"):
+		off = str(_url_params.get("shadows", "")) == "0"
+	if off:
+		sun.shadow_enabled = false
+		print("[Main] 阴影对照开关：太阳阴影已关（SHADOWS_OFF / ?shadows=0）")
 
 ## 液态玻璃：窄屏（<760px）自动降质（5-tap + 4px）；?glass=0 关闭改实色 fallback。
 func _setup_glass() -> void:

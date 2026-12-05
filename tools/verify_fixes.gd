@@ -1747,28 +1747,70 @@ func _process(_delta: float) -> bool:
 							_gnd_ok17 = false
 							_gnd_detail17 += str(_gm17.resource_name) + "=贴图均色 R" + str(snappedf(_gmr17, 0.01)) + " G" + str(snappedf(_gmg17, 0.01)) + " "
 				_chk("fix2 回归：总览地面贴图均色 G>R（绿地不惨白）", _gnd_found17 and _gnd_ok17, _gnd_detail17)
-				# ---- 烘焙接线（2026-12-05 烘焙轮）：带 UV2（TEXCOORD_1）的表面须已接线
-				# （detail 贴图 = campus_light_2048.jpg、UV2 层、MULTIPLY、UNSHADED）；
-				# 没 UV2 的面（S3_Ground 等）不审；草 GLB 没 UV2，天然跳过。
-				var _bake_n17 := 0
+				# ---- 烘焙接线防线（2026-12-05 噪点修复线）：接线集合必须与门算集合一致，
+				# 且贴图必须按面分流（建筑面=建筑烤图，地面=地面烤图），树/草/灌木/背景
+				# 一律未接线。面数/材质数不写死绝对值：旧烤 GLB 的 UV2 全塌（225 个带
+				# UV2 的图元里唯一过门的 S3_GroundFar 是背景平面），门算建筑 0 面/地面
+				# 0 面才是旧烤上的正确结果；新烤 GLB 落地前任何绝对数都是猜的。CI 日志
+				# 里打印实测数（expect/got/dup_mats），待新烤 GLB 上线、第一轮 CI 跑出
+				# 新数后，再把面数/材质数钉成绝对断言。
+				# 口径与 campus_builder.gd 的 _uv_stats/_uv_passes_gate/_bake_excluded
+				# /_bake_is_ground 同一份静态函数，探针与接线不可能漂移。
+				var _bake_exp_build17 := 0 # 门算应接建筑面
+				var _bake_exp_ground17 := 0 # 门算应接地面面
+				var _bake_got_build17 := 0 # 实际接建筑烤图的面
+				var _bake_got_ground17 := 0 # 实际接地面烤图的面
+				var _bake_dups17 := {} # 实际接线 dup 材质 instance_id 集合
 				var _bake_bad17 := ""
+				var _ground_tex17: Texture2D = null
+				if ResourceLoader.exists("res://assets/models/scenes/campus_ground_2048.jpg"):
+					_ground_tex17 = load("res://assets/models/scenes/campus_ground_2048.jpg") as Texture2D
+				var _build_tex17 := load("res://assets/models/scenes/campus_light_2048.jpg") as Texture2D
 				for _n17 in _on17:
 					var _mi17 := _n17 as MeshInstance3D
 					if _mi17 == null or _mi17.mesh == null:
 						continue
 					for _si17 in range(_mi17.mesh.get_surface_count()):
 						var _arrs17: Array = _mi17.mesh.surface_get_arrays(_si17)
-						var _uv2v17: Variant = _arrs17[Mesh.ARRAY_TEX_UV2]
-						if _uv2v17 == null:
+						var _mat17 := _mi17.get_active_material(_si17) as StandardMaterial3D
+						var _matname17 := _mat17.resource_name if _mat17 != null else ""
+						if CampusBuilder._bake_excluded(_mi17.name, _matname17):
+							if _mat17 != null and _mat17.detail_enabled and _mat17.detail_albedo != null and (_mat17.detail_albedo == _build_tex17 or _mat17.detail_albedo == _ground_tex17):
+								_bake_bad17 += str(_mi17.name) + "/" + str(_si17) + "=excluded-but-wired "
 							continue
-						var _uv2a17: PackedVector2Array = _uv2v17
-						if _uv2a17.is_empty():
+						var _is_ground17 := CampusBuilder._bake_is_ground(_mi17.name)
+						# 地面只有一层 UV（平面 0–1），门按 TEXCOORD_0 算且不查活三角占比；
+						# 建筑按 TEXCOORD_1。口径与接线同一份静态函数。
+						var _st17 := CampusBuilder._uv_stats(_arrs17, Mesh.ARRAY_TEX_UV if _is_ground17 else Mesh.ARRAY_TEX_UV2)
+						if not bool(_st17["has_uv"]):
 							continue
-						_bake_n17 += 1
-						var _bm17 := _mi17.get_active_material(_si17) as StandardMaterial3D
-						if _bm17 == null or not _bm17.detail_enabled or _bm17.detail_albedo == null or _bm17.detail_uv_layer != BaseMaterial3D.DETAIL_UV_2 or _bm17.detail_blend_mode != BaseMaterial3D.BLEND_MODE_MUL or _bm17.shading_mode != BaseMaterial3D.SHADING_MODE_UNSHADED:
-							_bake_bad17 += str(_mi17.name) + "/" + str(_si17) + " "
-				_chk("烘焙接线：带 UV2 表面数 >0 且全部已接线（detail×UV2×MULTIPLY×UNSHADED）", _bake_n17 > 0 and _bake_bad17 == "", "baked_surfaces=" + str(_bake_n17) + " bad=[" + _bake_bad17 + "]")
+						var _should17 := false
+						if _is_ground17:
+							_should17 = _ground_tex17 != null and CampusBuilder._uv_passes_gate(_st17, false)
+						else:
+							_should17 = CampusBuilder._uv_passes_gate(_st17)
+						if _should17:
+							if _is_ground17:
+								_bake_exp_ground17 += 1
+							else:
+								_bake_exp_build17 += 1
+						# 接线态：建筑图必走 UV2，地面图必走 UV1（地面只有一层 UV）；层错即 bad。
+						var _wired17 := _mat17 != null and _mat17.detail_enabled and _mat17.detail_albedo != null and _mat17.detail_blend_mode == BaseMaterial3D.BLEND_MODE_MUL and _mat17.shading_mode == BaseMaterial3D.SHADING_MODE_UNSHADED and ((_mat17.detail_albedo == _build_tex17 and _mat17.detail_uv_layer == BaseMaterial3D.DETAIL_UV_2) or (_mat17.detail_albedo == _ground_tex17 and _mat17.detail_uv_layer == BaseMaterial3D.DETAIL_UV_1))
+						if _wired17:
+							_bake_dups17[_mat17.get_instance_id()] = true
+							if _mat17.detail_albedo == _build_tex17:
+								_bake_got_build17 += 1
+								if _is_ground17:
+									_bake_bad17 += str(_mi17.name) + "/" + str(_si17) + "=ground-on-building-tex "
+							else:
+								_bake_got_ground17 += 1
+								if not _is_ground17:
+									_bake_bad17 += str(_mi17.name) + "/" + str(_si17) + "=building-on-ground-tex "
+						if _should17 and not _wired17:
+							_bake_bad17 += str(_mi17.name) + "/" + str(_si17) + "=should-wire-missing "
+						if _wired17 and not _should17:
+							_bake_bad17 += str(_mi17.name) + "/" + str(_si17) + "=wired-but-gate-fails "
+				_chk("烘焙接线防线：接线集合=门算集合（建筑/地面贴图分流，树草灌木背景零接线）", _bake_bad17 == "" and _bake_got_build17 == _bake_exp_build17 and _bake_got_ground17 == _bake_exp_ground17, "expect_build=" + str(_bake_exp_build17) + " got_build=" + str(_bake_got_build17) + " expect_ground=" + str(_bake_exp_ground17) + " got_ground=" + str(_bake_got_ground17) + " dup_mats=" + str(_bake_dups17.size()) + " bad=[" + _bake_bad17 + "]")
 			else:
 				print("fix2-6/7-SKIP: overview-v6h.glb 未加载，草/树/地面检查跳过，CI 跑 GLB 路径")
 			print("VERIFY-SUMMARY: PASS=", _passes, " FAIL=", _fails)

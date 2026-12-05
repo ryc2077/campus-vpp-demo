@@ -17,6 +17,11 @@ shot "shot=1&hour=9" 00-overview.png
 shot "scene=pv&shot=1&hour=12" 01-pv.png
 shot "scene=storage&shot=1&hour=12" 02-storage.png
 shot "scene=classroom&shot=1&hour=10" 03-classroom.png
+# 03b：阴影开/关对照（2026-12-05 噪点修复线）——03 教室噪点首要怀疑 PSSM
+# 阴影痤疮（未证实）。同机位同时刻、只关太阳阴影（?shadows=0，main.gd
+# _apply_shadow_switch；桌面 exe 用 SHADOWS_OFF=1）；与 03-classroom.png
+# 逐帧比对：水平面噪点随阴影消失即证实痤疮，仍在则另查。
+shot "scene=classroom&shot=1&hour=10&shadows=0" 03b-classroom-noshadow.png
 shot "scene=charge&shot=1&hour=18" 04-charge.png
 shot "scene=dist&shot=1&hour=15" 05-dist.png
 # 05b：R3 配电房雾色差分对照——同机位同时刻、只关冷色补偿（?bgcomp=0），
@@ -58,8 +63,9 @@ shot "scene=overview&shot=1&hour=9&close=1" 17-transformer-closeup.png
 shot "shot=1&hour=9&wx=cloudy" 18-overview-cloudy.png
 shot "shot=1&hour=9&wx=overcast" 19-overview-overcast.png
 # R3 配电房雾色差分断言：05-dist（补偿开）与 05b（补偿关）必须像素不同，
-# 且同坐标墙面采样须一冷一暖（补偿后约 156,162,160、补偿前约 177,180,139，
-# 采样点 (655,380) 为 3、4 号柜间北墙平坦区，9x9 均值；见 tools/sample_png.py）。
+# 且同坐标采样须一冷一暖（补偿后约 51,77,77、补偿前约 59,86,67——采样点
+# (655,380) 当前落在深色变压器柜体上，不是北墙平坦区，见 tools/sample_png.py；
+# 墙面干净后重测平坦墙面再定新期望值，采样点注释须按新机位重核）。
 if cmp -s screenshots/05-dist.png screenshots/05b-dist-nocomp.png; then echo "DIST COMP NO-OP: 补偿前后像素相同"; FAILED=1; fi
 python3 tools/sample_png.py screenshots/05-dist.png screenshots/05b-dist-nocomp.png 655 380 || FAILED=1
 if [ "$FAILED" -ne 0 ]; then echo "SHOTS FAILED"; exit 1; fi

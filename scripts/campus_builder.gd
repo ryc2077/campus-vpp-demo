@@ -31,6 +31,20 @@ var charge_glb_active := false # charge.glb 已接管充电区时，程序化充
 var overview_glb_active := false # overview.glb 已接管总览时，程序化宿主保持隐藏
 # 烘焙光照接线（2026-12-05 烘焙轮）：JPG 光 ×0.5，须补 ×2.0 增益。
 const BAKE_GAIN := 2.0 # 烤图是光 ×0.5（EXR 均值约 0.42–0.49 的一半），接线须补 ×2.0 才回到真光照
+# 接线防线阈值（2026-12-05 噪点修复线，按旧烤 GLB 实测标定）：
+# 三角 UV 面积总量 <0.005 即塌陷（旧烤墙面全 ≤0.0002、唯一非平铺真岛面
+# S3_GroundFar 为 0.0275，0.005 夹在中间）；活三角占比 <0.5 即退化面占优；
+# UV 跨度 >1.05 即平铺 UV（wing_wall 总量 8999、Tree Bark 跨度超 [0,1]），
+# 不是图集岛面。三角面积 ≤1e-6 视为退化三角。
+const BAKE_UV2_AREA_MIN := 0.005
+const BAKE_UV2_LIVE_FRAC_MIN := 0.5
+const BAKE_UV2_TRI_EPS := 0.000001
+const BAKE_UV2_SPAN_MAX := 1.05
+# 名字门排除表（小写子串匹配）：树/草/灌木/背景一律不接，不管 UV2 长什么样。
+# 节点名主网：s3t_tree1–4（511 节点）、v5_grass*、v6c_shrub_*/gatebush_*/hedge_*、
+# v6e_background；材质名第二道网：叶/树皮/树干材质。
+const BAKE_EXCLUDE_NAME_SUBS := ["tree", "grass", "shrub", "bush", "hedge", "background"]
+const BAKE_EXCLUDE_MAT_SUBS := ["leaf", "bark", "trunk"]
 var _bake_mats: Array[StandardMaterial3D] = [] # 接线复制出的 dup 材质（每烤过材质一个，原材质一律不动）
 var _bake_base_albedo: Array[Color] = [] # 与 _bake_mats 平行的原始 albedo（含 alpha），set_bake_light 由此重算
 var _bake_factor := 1.0 # 当前烘焙光因子（weather 每帧算出，main.gd 经 set_bake_light 传入）
@@ -520,62 +534,208 @@ func _load_scene_glbs() -> void:
 		charge_glb_active = true
 		_build_charge_glb_soc_bars(ch_glb)
 
-## 烘焙光照接线（2026-12-05 烘焙轮）：把 campus_light_2048.jpg 以 detail 贴图
-## ×UV2 乘到烤过的表面上。GLB 实测：628 图元，225 个带 TEXCOORD_1（烤集），
-## 分属 53 个材质；其中 11 个材质同时被不带 TEXCOORD_1 的图元共用，绝不能
-## 直接改原材质——每个烤过的材质只复制一次（dup），只对烤过的表面调
+## 烘焙光照接线（2026-12-05 噪点修复线）：把烤图以 detail 贴图 ×UV2 乘到
+## 真正烤过的表面上。每个烤过的材质只复制一次（dup），只对烤过的表面调
 ## set_surface_override_material(s, dup)，没烤过的面继续用原材质、不受影响。
 ## detail 相乘 + unshaded：烤图即光照本身，unshaded 让它成为唯一光项，
-## 不再叠加太阳/天光（否则烤光与实时光双份）。S3_Ground 不在烤集里，天然跳过。
+## 不再叠加太阳/天光（否则烤光与实时光双份）。
+## 防线（2026-12-05 噪点诊断报告：旧接线只认“有非空 TEXCOORD_1”，把塌陷
+## UV2 当真 UV 用，立面逐三角黑白噪点、白秃树即由此来）：
+## 1. UV 门：三角 UV 面积总量 ≥ BAKE_UV2_AREA_MIN、活三角占比 ≥ 0.5、
+##    UV 跨度 ≤ 1.05（图集内）三条全过才接；塌陷的 BakeUV 与平铺 UV 一律
+##    跳过、保留原材质。建筑走 TEXCOORD_1；地面只有一层 UV（平面 0–1，
+##    面积 2.0），走 TEXCOORD_0 且不查活三角占比（地面是盒子，只有上下
+##    两面 4/12 个三角是活的）。
+## 2. 名字门：树/草/灌木/背景一律不接（节点名或材质名命中排除表就跳过），
+##    不管 UV2 长什么样——树本来就不在烤集里，它的 BakeUV 是 blen3d 遗留旧层。
+## 3. 地面分流：地面（S3_Ground / s3_ground）只用 campus_ground_2048.jpg，
+##    以 TEXCOORD_0 采样（detail_uv_layer = DETAIL_UV_1）；该文件不存在时
+##    地面不接线，绝不回退到建筑图。注意 "background" 含 "ground" 子串，
+##    排除检查必须先于地面判定（v6e_background 是背景平面，不接）。
+## 4. 面数/材质数不写死：旧烤 GLB 上门算结果是建筑 0 面 / 地面 0 面（旧烤里
+##    s3_ground 没有 UV2、地面分支走不通，唯一过门的 S3_GroundFar 是背景平面），
+##    这是正确的 fail-closed，不是回归；新烤 GLB 落地后 CI 日志里的实测数才是
+##    新基线，见 verify 探针。
+static func _uv_stats(arrs: Array, uv_layer: int = Mesh.ARRAY_TEX_UV2) -> Dictionary:
+	# 三角 UV 面积统计（接线防线与 verify 探针共用同一口径，免得两边漂移）。
+	# 无索引时按顺序每 3 个顶点一组；退化三角（面积 ≤ BAKE_UV2_TRI_EPS）不计入 live。
+	# uv_layer 默认 TEXCOORD_1（建筑）；地面只有一层 UV（平面 0–1），走
+	# TEXCOORD_0（见 _apply_baked_light 地面分支）。
+	var out := {"has_uv": false, "tri_count": 0, "live_count": 0, "total_area": 0.0, "u_span": 0.0, "v_span": 0.0}
+	var uv2_var: Variant = arrs[uv_layer]
+	if uv2_var == null:
+		return out
+	var uv2: PackedVector2Array = uv2_var
+	if uv2.is_empty():
+		return out
+	out["has_uv"] = true
+	var umin := INF
+	var umax := -INF
+	var vmin := INF
+	var vmax := -INF
+	for p in uv2:
+		umin = minf(umin, p.x)
+		umax = maxf(umax, p.x)
+		vmin = minf(vmin, p.y)
+		vmax = maxf(vmax, p.y)
+	out["u_span"] = umax - umin
+	out["v_span"] = vmax - vmin
+	var idx_var: Variant = arrs[Mesh.ARRAY_INDEX]
+	var tris := 0
+	var live := 0
+	var total := 0.0
+	if idx_var != null:
+		var idx: PackedInt32Array = idx_var
+		var t := 0
+		while t + 2 < idx.size():
+			var a: Vector2 = uv2[idx[t]]
+			var b: Vector2 = uv2[idx[t + 1]]
+			var c: Vector2 = uv2[idx[t + 2]]
+			var area := absf((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)) * 0.5
+			total += area
+			tris += 1
+			if area > BAKE_UV2_TRI_EPS:
+				live += 1
+			t += 3
+	else:
+		var t := 0
+		while t + 2 < uv2.size():
+			var a: Vector2 = uv2[t]
+			var b: Vector2 = uv2[t + 1]
+			var c: Vector2 = uv2[t + 2]
+			var area := absf((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)) * 0.5
+			total += area
+			tris += 1
+			if area > BAKE_UV2_TRI_EPS:
+				live += 1
+			t += 3
+	out["tri_count"] = tris
+	out["live_count"] = live
+	out["total_area"] = total
+	return out
+
+
+static func _uv_passes_gate(stats: Dictionary, check_live_frac: bool = true) -> bool:
+	# UV 门：面积/活三角占比/跨度三条全过。地面不查活三角占比：地面是盒子，
+	# 12 个三角只有上下两面 4 个活，占比 0.33，可见的顶面本身是满幅平面 UV，
+	# 面积 2.0、跨度 1.0，查面积与跨度就够了。
+	if not bool(stats["has_uv"]) or int(stats["tri_count"]) == 0:
+		return false
+	if float(stats["total_area"]) < BAKE_UV2_AREA_MIN:
+		return false
+	if check_live_frac and float(stats["live_count"]) / float(stats["tri_count"]) < BAKE_UV2_LIVE_FRAC_MIN:
+		return false
+	if float(stats["u_span"]) > BAKE_UV2_SPAN_MAX or float(stats["v_span"]) > BAKE_UV2_SPAN_MAX:
+		return false
+	return true
+
+
+static func _bake_excluded(node_name: String, mat_name: String) -> bool:
+	# 名字门：树/草/灌木/背景一律不接。节点名是主网（s3t_tree1–4 共 511 节点、
+	# v5_grass*、v6c_shrub_*/gatebush_*/hedge_*、v6e_background），材质名是
+	# 第二道网（叶/树皮/树干材质，防共享网格挂在非树节点下）。
+	var nn := node_name.to_lower()
+	for sub in BAKE_EXCLUDE_NAME_SUBS:
+		if nn.contains(sub):
+			return true
+	var mn := mat_name.to_lower()
+	for sub in BAKE_EXCLUDE_MAT_SUBS:
+		if mn.contains(sub):
+			return true
+	return false
+
+
+static func _bake_is_ground(node_name: String) -> bool:
+	# 地面判定（节点名含 ground）。调用方必须先过 _bake_excluded：
+	# "background" 含 "ground" 子串，v6e_background 绝不能走到地面分支。
+	return node_name.to_lower().contains("ground")
+
+
 func _apply_baked_light(overview_root: Node) -> void:
 	var bake_tex := load("res://assets/models/scenes/campus_light_2048.jpg") as Texture2D
 	if bake_tex == null:
 		push_warning("[CampusBuilder] 烘焙烤图 campus_light_2048.jpg 未找到，跳过烘焙接线（场景照常渲染，只是没烤光）")
 		return
+	# 地面烤图由重烤子线另出；文件未到之前地面不接线（不回退到建筑图），
+	# 建筑接线继续。exists() 先判，避免 load() 对缺失文件刷错。
+	var ground_tex: Texture2D = null
+	if ResourceLoader.exists("res://assets/models/scenes/campus_ground_2048.jpg"):
+		ground_tex = load("res://assets/models/scenes/campus_ground_2048.jpg") as Texture2D
+	if ground_tex == null:
+		push_warning("[CampusBuilder] 地面烤图 campus_ground_2048.jpg 未找到，地面不接线（不回退建筑图），建筑接线继续")
 	var baked_surfaces := 0
-	var seen: Dictionary = {} # 原材质 instance_id -> 其 dup 在 _bake_mats 里的下标
+	var ground_surfaces := 0
+	var skipped_degenerate := 0
+	var skipped_excluded := 0
+	var seen: Dictionary = {} # 建筑：原材质 instance_id -> 其 dup 在 _bake_mats 里的下标
+	var ground_seen: Dictionary = {} # 地面另记：地面材质与建筑材质须用不同贴图，不能共用同一个 dup
 	var stack: Array[Node] = [overview_root]
 	while not stack.is_empty():
 		var n: Node = stack.pop_back()
 		var mi := n as MeshInstance3D
 		if mi != null and mi.mesh != null:
 			for s in range(mi.mesh.get_surface_count()):
-				var arrs: Array = mi.mesh.surface_get_arrays(s)
-				var uv2_var: Variant = arrs[Mesh.ARRAY_TEX_UV2]
-				if uv2_var == null:
-					continue # 没烤过：不碰，继续用原材质
-				var uv2: PackedVector2Array = uv2_var
-				if uv2.is_empty():
-					continue # 没烤过：不碰，继续用原材质
 				var mat := mi.get_active_material(s) as StandardMaterial3D
-				if mat == null:
-					push_warning("[CampusBuilder] 烘焙接线：烤过表面 %s/%d 无 StandardMaterial3D，跳过" % [mi.name, s])
+				var mat_name := mat.resource_name if mat != null else ""
+				if _bake_excluded(mi.name, mat_name):
+					skipped_excluded += 1
 					continue
-				var dup: StandardMaterial3D
-				var mid := mat.get_instance_id()
-				if seen.has(mid):
-					dup = _bake_mats[int(seen[mid])]
+				var arrs: Array = mi.mesh.surface_get_arrays(s)
+				var is_ground := _bake_is_ground(mi.name)
+				# 地面只有一层 UV（平面 0–1），用 TEXCOORD_0 算门且不查活三角占比；
+				# 建筑用 TEXCOORD_1。没对应 UV 层：不碰，继续用原材质。
+				var stats := _uv_stats(arrs, Mesh.ARRAY_TEX_UV if is_ground else Mesh.ARRAY_TEX_UV2)
+				if not bool(stats["has_uv"]):
+					continue
+				if mat == null:
+					push_warning("[CampusBuilder] 烘焙接线：UV 表面 %s/%d 无 StandardMaterial3D，跳过" % [mi.name, s])
+					continue
+				if is_ground:
+					if ground_tex == null:
+						continue # 地面烤图未到：地面不接线，不回退建筑图
+					if not _uv_passes_gate(stats, false):
+						skipped_degenerate += 1
+						continue
+					_wire_baked_surface(mi, s, mat, ground_tex, ground_seen, BaseMaterial3D.DETAIL_UV_1)
+					ground_surfaces += 1
 				else:
-					dup = mat.duplicate() as StandardMaterial3D
-					dup.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-					dup.detail_enabled = true
-					dup.detail_albedo = bake_tex # Godot 4.4：detail albedo 贴图叫 detail_albedo，没有 detail_texture（那是 Godot 3 旧名，赋值只报 warning 且不生效）
-					dup.detail_uv_layer = BaseMaterial3D.DETAIL_UV_2
-					dup.detail_blend_mode = BaseMaterial3D.BLEND_MODE_MUL # Godot 4.4：detail 混合复用 BlendMode 枚举，乘法是 BLEND_MODE_MUL（无 DETAIL_BLEND_MULTIPLY）
-					# dup 出生即带 BAKE_GAIN（当前 _bake_factor 下），没等到第一帧
-					# set_bake_light 也已是正确亮度；之后只由 set_bake_light 按 base 重算。
-					var base_col: Color = mat.albedo_color
-					dup.albedo_color = Color(base_col.r * BAKE_GAIN * _bake_factor, base_col.g * BAKE_GAIN * _bake_factor, base_col.b * BAKE_GAIN * _bake_factor, base_col.a)
-					seen[mid] = _bake_mats.size()
-					_bake_mats.append(dup)
-					_bake_base_albedo.append(mat.albedo_color)
-				mi.set_surface_override_material(s, dup)
-				baked_surfaces += 1
+					if not _uv_passes_gate(stats):
+						skipped_degenerate += 1
+						continue
+					_wire_baked_surface(mi, s, mat, bake_tex, seen)
+					baked_surfaces += 1
 		for ch in n.get_children():
 			stack.append(ch)
-	print("[CampusBuilder] 烘焙接线：烤过面 %d，复制材质 %d（GLB 文件级 225 面 / 53 材质；运行时按节点计，共享网格复用，新导入实测 565 面）" % [baked_surfaces, _bake_mats.size()])
-	if baked_surfaces < 300 or _bake_mats.size() < 20:
-		push_warning("[CampusBuilder] 烘焙接线面数/材质数与预期差太多（面 %d / 材质 %d，预期约 565/53），请核查烤集" % [baked_surfaces, _bake_mats.size()])
+	print("[CampusBuilder] 烘焙接线：建筑面 %d（dup 材质 %d），地面面 %d，跳过退化 UV2 %d、树/草/灌木/背景 %d" % [baked_surfaces, _bake_mats.size(), ground_surfaces, skipped_degenerate, skipped_excluded])
+
+
+## 单个表面接线：每原材质只复制一次 dup（原材质一律不动），dup 设
+## UNSHADED + detail 贴图 ×UV ×MULTIPLY；出生即带 BAKE_GAIN（当前
+## _bake_factor 下），之后只由 set_bake_light 按 base 重算。
+## uv_layer 默认 DETAIL_UV_2（建筑）；地面走 DETAIL_UV_1（只有一层 UV）。
+## 注意：dup 不改树/草颜色——树/草根本到不了这里（名字门已拦住），
+## 接线只会让真正烤过的建筑面变亮，不会让树变绿；树只求恢复成 fix2 的
+## 深绿团块、不变白。
+func _wire_baked_surface(mi: MeshInstance3D, surf: int, mat: StandardMaterial3D, tex: Texture2D, seen: Dictionary, uv_layer: int = BaseMaterial3D.DETAIL_UV_2) -> void:
+	var dup: StandardMaterial3D
+	var mid := mat.get_instance_id()
+	if seen.has(mid):
+		dup = _bake_mats[int(seen[mid])]
+	else:
+		dup = mat.duplicate() as StandardMaterial3D
+		dup.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		dup.detail_enabled = true
+		dup.detail_albedo = tex # Godot 4.4：detail albedo 贴图叫 detail_albedo，没有 detail_texture（那是 Godot 3 旧名，赋值只报 warning 且不生效）
+		dup.detail_uv_layer = uv_layer
+		dup.detail_blend_mode = BaseMaterial3D.BLEND_MODE_MUL # Godot 4.4：detail 混合复用 BlendMode 枚举，乘法是 BLEND_MODE_MUL（无 DETAIL_BLEND_MULTIPLY）
+		# dup 出生即带 BAKE_GAIN（当前 _bake_factor 下），没等到第一帧
+		# set_bake_light 也已是正确亮度；之后只由 set_bake_light 按 base 重算。
+		var base_col: Color = mat.albedo_color
+		dup.albedo_color = Color(base_col.r * BAKE_GAIN * _bake_factor, base_col.g * BAKE_GAIN * _bake_factor, base_col.b * BAKE_GAIN * _bake_factor, base_col.a)
+		seen[mid] = _bake_mats.size()
+		_bake_mats.append(dup)
+		_bake_base_albedo.append(mat.albedo_color)
+	mi.set_surface_override_material(surf, dup)
 
 ## 烘焙光随天气/昼夜调亮：只改接线复制出的 dup，原材质一律不动。
 ## factor 由 weather_system.update_frame 每帧算出（晴天正午恰好 1.0），

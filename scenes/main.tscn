@@ -72,6 +72,11 @@ light_energy = 1.2
 shadow_enabled = true
 directional_shadow_mode = 2
 directional_shadow_max_distance = 420.0
+; 2026-12-05 噪点修复线：03 教室水平面噪点首要怀疑 PSSM 阴影痤疮（未证实，
+; 待 03/03b 开关对照验证），先试 bias。bias 0.05 / normal_bias 1.0 是首试值，
+; 不是定论；痤疮若证实再按对照结果调，normal_bias 过大会飘影（peter-panning）。
+shadow_bias = 0.05
+shadow_normal_bias = 1.0
 
 [node name="CameraRig" type="Camera3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 0.707107, 0.707107, 0, -0.707107, 0.707107, 0, 100, 200)
