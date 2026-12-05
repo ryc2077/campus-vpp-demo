@@ -120,3 +120,33 @@ jobs:
           name: macos-export
           path: export/macos/
           retention-days: 30
+
+  # Final Mac deliverable is a .dmg, not the zip: the .app is built on
+  # ubuntu-latest (no hdiutil there), so a second job on a macOS runner
+  # wraps it into a UDZO dmg. Runs even if the export job went red
+  # (if: always()), but fails honestly when the .app artifact is absent.
+  macos-dmg:
+    needs: macos-export
+    if: always()
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos-export
+          path: dmg-in/
+
+      - name: Create .dmg with hdiutil
+        run: |
+          ls -lh dmg-in/
+          test -d "dmg-in/campus-vpp-demo.app" || { echo "ERROR: .app missing, cannot make dmg"; exit 1; }
+          hdiutil create -volname "Campus VPP Demo" -srcfolder "dmg-in/campus-vpp-demo.app" -ov -format UDZO "campus-vpp-demo.dmg"
+          ls -lh campus-vpp-demo.dmg
+          hdiutil verify campus-vpp-demo.dmg
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: macos-dmg
+          path: campus-vpp-demo.dmg
+          retention-days: 30
