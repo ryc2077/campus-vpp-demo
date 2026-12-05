@@ -35,7 +35,8 @@ extends SceneTree
 ##        仍须 < 晴天一半），天气条字与胶囊底对比度 ≥4.5（改实色 fallback
 ##        白 0.93 或改浅色字均可）；5 教室课桌——GLB 椅子错排在桌东侧
 ##        （chair.x = desk.x +0.44，同 z），与桌并成一块宽棕板、椅子看不见；
-##        修后椅子须在桌后（南侧，dz 0.4–0.9m、|dx|≤0.35m），桌椅腿须
+##        修后椅子须在桌后东侧（dx 0.4–0.9m、|dz|≤0.35m）、不转
+##        （rotation.y=0，椅面朝西对黑板；-90° 会把学生转去面朝北侧墙），桌椅腿须
 ##        落地（probe_desk_legs 口径）；6 草坪——overview GLB 草 8362 株、
 ##        10m 格中位仅 5 株/100㎡，大片平绿；修后总数 ≥12000 且中位 ≥10 株；
 ##      7 树糊团——511 棵树中位间距仅 4.16m、58% 在 5m 内，9m 冠大量重叠；
@@ -1444,7 +1445,8 @@ func _process(_delta: float) -> bool:
 							_leg_ok15 = false
 							_leg_bad15 += str((_mi15 as MeshInstance3D).name) + ":无leg_metal "
 				_chk("fix2-5：桌椅腿面齐全且落地接面（leg_metal " + str(_leg_n15) + "/96）", _leg_ok15 and _leg_n15 == 96, _leg_bad15)
-				# 椅子须在桌后（南侧）：同编号椅 − 桌，dz 0.4–0.9m、|dx|≤0.35m。
+				# 椅子须在桌后东侧：同编号椅 − 桌，dx 0.4–0.9m、|dz|≤0.35m，且不转
+				# （rotation.y=0，椅面朝西对黑板；黑板在西墙 x=-4.78）。
 				# 修前 chair.x = desk.x +0.44、同 z（并排成宽棕板，椅子看不见）。
 				var _desk_by15 := {}
 				var _chair_by15 := {}
@@ -1460,11 +1462,11 @@ func _process(_delta: float) -> bool:
 						continue
 					_lay_n15 += 1
 					var _dd15: Vector3 = (_chair_by15[_k15] as MeshInstance3D).global_position - (_desk_by15[_k15] as MeshInstance3D).global_position
-					if _dd15.z < 0.4 or _dd15.z > 0.9 or absf(_dd15.x) > 0.35:
+					if _dd15.x < 0.4 or _dd15.x > 0.9 or absf(_dd15.z) > 0.35 or absf((_chair_by15[_k15] as MeshInstance3D).rotation.y) > 0.01:
 						_lay_ok15 = false
 						if _lay_bad15.length() < 200:
 							_lay_bad15 += str(_k15) + "=" + str(_dd15) + " "
-				_chk("fix2-5：椅子在桌后南侧（48 对，dz 0.4–0.9m、|dx|≤0.35m）", _lay_ok15 and _lay_n15 == 48, "n=" + str(_lay_n15) + " " + _lay_bad15)
+				_chk("fix2-5：椅子在桌后东侧朝西（48 对，dx 0.4–0.9m、|dz|≤0.35m、不转）", _lay_ok15 and _lay_n15 == 48, "n=" + str(_lay_n15) + " " + _lay_bad15)
 				# 屏内投影（纯算口径，不依赖 live rig 落稳）：教室 cam 同 03 图，
 				# 至少 8 把椅子应在屏内（椅子在房间里、机位看得到它们）。
 				var _cls_cam15: Dictionary = _main.scenes_data["scenes"]["classroom"]["cam"]

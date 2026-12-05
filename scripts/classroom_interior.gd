@@ -47,12 +47,14 @@ func _build() -> void:
 	_build_procedural()
 	_add_fill_light()
 
-# 椅子布局修正（2026-12-05，断言 fix2-5）：GLB 里椅子在桌东侧（dx=+0.44），
-# 与桌并排成宽棕板，03 图只见椅背不见桌面。改为桌后南侧（dz=+0.50），
-# 桌椅同转 -90°（靠背与桌面悬挑朝南、学生面朝北对桌）。
-# dz=0.50 是网格唯一可行值：转后桌深（z）0.50、椅深（z）0.42，0.50+0.42=0.92<列距 1.00，
-# 两边各留约 4cm；南墙内面 z=3.63（最南一列椅背约 3.51）、东墙门均不挡。
-# 断言：dz 0.4–0.9、|dx|≤0.35。绝对量赋值，可重复调用（重建也不怕）。
+# 椅子布局修正（2026-12-05，断言 fix2-5；2026-12-05 晚纠正朝向）：
+# 黑板在西墙（GLB 里 x=-4.78），学生须面朝西（-X）。椅子网格本身就朝西：
+# 靠背顶点重心 x=+0.16、椅面 x=-0.02，坐向为 -X，不用转。
+# 上一版错在桌椅同转 -90°：把学生转成了面朝北侧墙（-Z），背对黑板。
+# 椅子仍放桌后（东侧，dx=+0.55）：桌深（x）0.42、椅深（x）0.39，
+# 桌东缘 +0.25、椅西缘 +0.34，留缝 9cm；下排桌西缘 +0.83、椅东缘 +0.72，
+# 留缝 11cm；最东一列椅背约 x=4.54，东墙内面 4.67，不挡。
+# 断言：dx 0.4–0.9、|dz|≤0.35、rotation.y=0。绝对量赋值，可重复调用（重建也不怕）。
 # 回退分支（程序化）本就椅在桌后 z+0.55，不走这里。
 func _fix_chair_layout(inst: Node) -> void:
 	var desks := {}
@@ -72,7 +74,7 @@ func _fix_chair_layout(inst: Node) -> void:
 			chairs.append(mi)
 	var _desk_mat_done := false
 	for d in desks.values():
-		(d as Node3D).rotation.y = -PI / 2.0
+		(d as Node3D).rotation.y = 0.0
 		# 桌面提亮（2026-12-05）：03 图里桌面与浅色地面几乎同色、看不见（fix2 同病，
 		# 只有烘焙轮的噪点让桌面显形）。desk_wood（mat 6）只被 48 张学生桌共用
 		# （mesh 73 prim 0），提亮 albedo（×纹理）让桌面暖亮、与地面区分。
@@ -90,8 +92,8 @@ func _fix_chair_layout(inst: Node) -> void:
 		if not desks.has(key):
 			continue
 		var d := desks[key] as MeshInstance3D
-		ch.rotation.y = -PI / 2.0
-		ch.position = d.position + Vector3(0, 0, 0.50)
+		ch.rotation.y = 0.0
+		ch.position = d.position + Vector3(0.55, 0, 0)
 
 # R2-T30 室内补光：两盏暖色聚光灯，水平对打南/北墙（BLENDER_MODELS.md §30）。
 # 只照室内：SpotLight3D 默认 spot_range=5m，灯在房间中心、锥角 120°，
