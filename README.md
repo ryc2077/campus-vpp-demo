@@ -10,8 +10,8 @@
 
 去 [Releases](../../releases) 下最新版：
 
-- `campus-vpp-demo-installer.exe`（27MB）：比赛平台上传用的安装器。双击后自动下载资源包、解压、启动游戏，第二次打开不再下载。
-- `campus-vpp-demo.exe`（228MB）：Windows 完整版，下载后双击就能玩，不用装 Godot。
+- `campus-vpp-demo-installer.exe`（27MB）：比赛平台上传用的安装器。双击后自动下载资源包、解压、启动模拟，第二次打开不再下载。
+- `campus-vpp-demo.exe`（228MB）：Windows 完整版，下载后双击就能打开，不用装 Godot。
 - `campus-vpp-demo.dmg`（195MB）：Mac 版，挂载后打开 .app，首次打开请右键打开。
 
 ## 里面有什么
