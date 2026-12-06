@@ -104,6 +104,15 @@ func _ready() -> void:
 	_springs.attach(play_button)
 	_springs.attach(%ABCToggle)
 	_springs.attach(%ABCClose)
+	# 诊断（临时）：ui_controller 独立于 main.gd 运行；把 exe 收到的 CLI 参数写进
+	# shots/debug_args.txt（与 main.gd 的 debug 文件同一目录），用于判断参数
+	# 到底进没进 exe、main.gd 死没死。定位后即删。
+	var exe_dir: String = OS.get_executable_path().get_base_dir()
+	var shots_dir: String = exe_dir.get_base_dir().path_join("shots")
+	var af: FileAccess = FileAccess.open(shots_dir.path_join("debug_args.txt"), FileAccess.WRITE)
+	if af != null:
+		af.store_line("user_args=%s full_args=%s" % [str(OS.get_cmdline_user_args()), str(OS.get_cmdline_args())])
+		af.close()
 
 func _process(delta: float) -> void:
 	_springs.tick(delta)
