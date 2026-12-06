@@ -61,13 +61,13 @@ func _draw() -> void:
 	# 主线中段：色点 + 数字序号 + 实时功率（与 3D 同一 get_line_info 口径）。
 	# 序号用阿拉伯数字：①–⑤ 在 NotoSansSC 里无字形，会画成 tofu 方框。
 	# 各线中段位置不同，用每线偏移错开（②④⑤ 都汇到配电房一带，不错开会叠字）。
-	var _label_off := [Vector2(0, 0), Vector2(-8, -20), Vector2(0, 0), Vector2(-48, -4), Vector2(14, 12)]
+	var _label_off: Array[Vector2] = [Vector2(0, 0), Vector2(-8, -20), Vector2(0, 0), Vector2(-48, -4), Vector2(14, 12)]
 	for c in _cables:
 		if not bool(c["main"]):
 			continue
 		var pts: Array = c["pts"]
 		var mid: Vector2 = pts[pts.size() * 2 / 5]
-		var mp := _to_map(mid) + _label_off[int(c["line"])]
+		var mp: Vector2 = _to_map(mid) + _label_off[int(c["line"])]
 		var info: Dictionary = _info_fn.call(int(c["line"]), _st) if _info_fn.is_valid() else {}
 		var kw := String(info.get("kw_short", ""))
 		var label: String = str(int(c["line"]) + 1) + " " + kw
@@ -81,5 +81,5 @@ func _draw() -> void:
 		[Vector2(46, 76), "充电桩", Vector2(-44, 4)],
 	]
 	for e in ends:
-		var mp := _to_map(e[0]) + e[2]
+		var mp: Vector2 = _to_map(e[0]) + e[2]
 		draw_string(font, mp, String(e[1]), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("#cbd5e1"))
