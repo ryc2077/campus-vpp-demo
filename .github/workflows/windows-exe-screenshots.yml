@@ -19,6 +19,10 @@ on:
         description: "Shot names for each click, semicolon separated (e.g. pv;classroom)"
         required: false
         default: ""
+      extra_args:
+        description: "Extra exe args, space separated (e.g. '-- --under' starts in underground mode; runner clicks are unreliable, prefer args)"
+        required: false
+        default: ""
 
 jobs:
   exe-screenshots:
@@ -43,7 +47,7 @@ jobs:
 
       - name: Launch exe and take screenshots
         shell: pwsh
-        run: .\tools\shot_exe.ps1 -ExePath "$PWD\exe-pkg\campus-vpp-demo.exe" -OutDir "$PWD\shots" -Clicks "${{ inputs.clicks }}" -ShotNames "${{ inputs.shot_names }}"
+        run: .\tools\shot_exe.ps1 -ExePath "$PWD\exe-pkg\campus-vpp-demo.exe" -OutDir "$PWD\shots" -Clicks "${{ inputs.clicks }}" -ShotNames "${{ inputs.shot_names }}" -ExtraArgs "${{ inputs.extra_args }}"
 
       - name: Upload screenshots
         uses: actions/upload-artifact@v4

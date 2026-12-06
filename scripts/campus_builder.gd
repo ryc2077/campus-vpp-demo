@@ -29,6 +29,12 @@ var transformer_group: Node3D
 var charge_group: Node3D
 var charge_glb_active := false # charge.glb 已接管充电区时，程序化充电组保持隐藏
 var overview_glb_active := false # overview.glb 已接管总览时，程序化宿主保持隐藏
+var overview_glb_root: Node = null # overview-v6h.glb 根节点（地下模式地面隐藏用）
+# 地表淡化（地下模式）：0=正常，1=全淡（alpha→原始值×0.08，地面大 slab 直接隐藏）。
+var _fade := 0.0
+var _fade_mats: Array[StandardMaterial3D] = [] # 淡化收集的去重材质
+var _fade_orig: Dictionary = {} # instance_id -> [transparency, albedo_a, depth_draw_mode]
+var _ground_node: Node3D = null # 当前生效的地面大 slab（GLB 时为 s3_ground，回退时为程序化地面）
 # 烘焙光照接线（2026-12-05 烘焙轮）：JPG 光 ×0.5，须补 ×2.0 增益。
 const BAKE_GAIN := 2.0 # 烤图是光 ×0.5（EXR 均值约 0.42–0.49 的一半），接线须补 ×2.0 才回到真光照
 # 接线防线阈值（2026-12-05 噪点修复线，按旧烤 GLB 实测标定）：
@@ -500,6 +506,7 @@ func _load_scene_glbs() -> void:
 	var ov_glb := GlbLoader.attach(self, "overview", "OverviewGLB")
 	if ov_glb != null:
 		overview_glb_active = true
+		overview_glb_root = ov_glb
 		for n in _proc_overview_nodes:
 			n.visible = false
 		for id in hosts.keys():
@@ -779,7 +786,71 @@ func set_bake_light(factor: float) -> void:
 	var gain := BAKE_GAIN * factor
 	for i in range(_bake_mats.size()):
 		var base: Color = _bake_base_albedo[i]
-		_bake_mats[i].albedo_color = Color(base.r * gain, base.g * gain, base.b * gain, base.a)
+		_bake_mats[i].albedo_color = Color(base.r * gain, base.g * gain, base.b * gain, base.a * (1.0 - _fade * 0.92))
+
+## 地下模式：地表整体淡化（旧 HTML setView 同口径：地表材质压到 0.08、
+## 地面大 slab 直接隐藏）。烘焙 dup 材质的 alpha 每帧由 set_bake_light 从
+## _bake_base_albedo 重算，淡化切换当帧这里直接写一次，之后 set_bake_light
+## 按 _fade 折算（见上）；透明/深度模式只在这里改。
+## 注意：SOC 条/车顶条的 albedo 由 main.gd 每帧重写，那里已改成保留 alpha，
+## 否则条子会在淡化里被刷回不透明。
+func set_surface_fade(t: float) -> void:
+	_fade = clampf(t, 0.0, 1.0)
+	if _fade_mats.is_empty():
+		_collect_fade_mats()
+	for m in _fade_mats:
+		var mid := m.get_instance_id()
+		var o: Array = _fade_orig[mid]
+		if _fade <= 0.001:
+			m.transparency = o[0]
+			m.albedo_color.a = o[1]
+			m.depth_draw_mode = o[2]
+		else:
+			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			m.albedo_color.a = float(o[1]) * (1.0 - _fade * 0.92)
+			m.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	# 地面大 slab：淡化过半直接隐藏（它是最大的面，留着会挡住地下）。
+	var g := _active_ground()
+	if g != null:
+		g.visible = _fade <= 0.5
+
+func get_surface_fade() -> float:
+	return _fade
+
+func ground_hidden() -> bool:
+	var g := _active_ground()
+	return g != null and not g.visible
+
+func _active_ground() -> Node3D:
+	if _ground_node != null:
+		return _ground_node
+	if overview_glb_active and overview_glb_root != null:
+		_ground_node = overview_glb_root.find_child("s3_ground", true, false) as Node3D
+	elif not _proc_overview_nodes.is_empty():
+		_ground_node = _proc_overview_nodes[0] as Node3D
+	return _ground_node
+
+## 懒收集：遍历 Campus 子树，收全部去重 StandardMaterial3D（取 active 材质，
+## 烘焙 dup 已在 build 时接线，收进来的是 dup 本体）；记原始透明/alpha/深度模式。
+func _collect_fade_mats() -> void:
+	var seen := {}
+	var stack: Array[Node] = [self]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		var mi := n as MeshInstance3D
+		if mi != null and mi.mesh != null:
+			for s in range(mi.mesh.get_surface_count()):
+				var mat := mi.get_active_material(s) as StandardMaterial3D
+				if mat == null:
+					continue
+				var mid := mat.get_instance_id()
+				if seen.has(mid):
+					continue
+				seen[mid] = true
+				_fade_mats.append(mat)
+				_fade_orig[mid] = [mat.transparency, mat.albedo_color.a, mat.depth_draw_mode]
+		for ch in n.get_children():
+			stack.append(ch)
 
 ## GLB 分支车顶 SOC 条（run 45297927902 修补：主场景车顶条缺失，回退分支有、主场景无）。
 ## 根因：charge.glb 加载成功时上面把整个程序化 charge_group 藏掉，车顶 SOC 条

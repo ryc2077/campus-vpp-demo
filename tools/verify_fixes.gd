@@ -1815,8 +1815,49 @@ func _process(_delta: float) -> bool:
 				_chk("烘焙接线防线：接线集合=门算集合（建筑/地面贴图分流，树草灌木背景零接线）", _bake_bad17 == "" and _bake_got_build17 == _bake_exp_build17 and _bake_got_ground17 == _bake_exp_ground17, "expect_build=" + str(_bake_exp_build17) + " got_build=" + str(_bake_got_build17) + " expect_ground=" + str(_bake_exp_ground17) + " got_ground=" + str(_bake_got_ground17) + " dup_mats=" + str(_bake_dups17.size()) + " bad=[" + _bake_bad17 + "]")
 			else:
 				print("fix2-6/7-SKIP: overview-v6h.glb 未加载，草/树/地面检查跳过，CI 跑 GLB 路径")
-			print("VERIFY-SUMMARY: PASS=", _passes, " FAIL=", _fails)
-			quit(1 if _fails > 0 else 0)
+			_phase = 18
+		return false
+
+	if _phase == 18:
+		# ---- 地下电缆（2026-12-06 恢复线）：开关、显隐、淡化、点击信息卡、流光点、孤岛 ----
+		var _ug = _main.underground
+		_chk("地下模式：地下节点与走向小图存在", _ug != null and _main.get_node_or_null("UI/CableMap") != null, "underground=" + str(_ug))
+		_chk("地下模式：顶栏有“地下模式”开关按钮", _main.get_node_or_null("UI/TopBar/HBox/BtnUnderground") != null, "")
+		_main.call("set_underground", true, true)
+		var _cmap = _main.get_node_or_null("UI/CableMap")
+		_chk("地下模式：开后地下组可见、走向小图可见", _main.underground_on and _ug.call("under_visible") and _cmap != null and _cmap.visible, "on=" + str(_main.underground_on))
+		_chk("地下模式：地表淡化生效（fade=1、地面 slab 隐藏）", _main.campus.get_surface_fade() > 0.9 and _main.campus.ground_hidden(), "fade=" + str(_main.campus.get_surface_fade()))
+		# 流光点：12:00 光伏满发，点应可见且随时间移动。
+		_main.hour = 12.0
+		var _st12: Dictionary = _main.sim.state_at(12.0)
+		_ug.call("update_frame", _st12, 0.0, 0.0)
+		var _dp0: Vector3 = _ug.call("line_dot_position", 0, 0)
+		var _dv0: bool = _ug.call("line_dot_visible", 0, 0)
+		_ug.call("update_frame", _st12, 1.0, 1.0)
+		var _dp1: Vector3 = _ug.call("line_dot_position", 0, 0)
+		_chk("地下模式：12:00 光伏流光点可见", _dv0, "pv=" + str(_st12.get("pv", 0.0)))
+		_chk("地下模式：流光点随功率移动（1 秒位移 >0.5m）", _dp0.distance_to(_dp1) > 0.5, "d=" + str(_dp0.distance_to(_dp1)))
+		# 孤岛：线路 ③ 流光点藏、信息卡写中断；恢复后回来。
+		_ug.island = true
+		_ug.call("update_frame", _st12, 2.0, 1.0)
+		var _info3: Dictionary = _ug.call("get_line_info", 2, _st12)
+		_chk("地下模式：孤岛时线路 ③ 流光点隐藏、信息写中断", not bool(_ug.call("line_dot_visible", 2, 0)) and String(_info3.get("pow_text", "")).contains("中断"), "pow_text=" + String(_info3.get("pow_text", "")))
+		_ug.island = false
+		# 信息卡：点储能井盖（线路 ②）出卡，标题含“储能柜”；关闭后面板隐藏。
+		_main.call("show_line_card", 1)
+		var _card_title := (_main.get_node("UI/ScenePanel/SPScroll/VBox/SPTitleRow/SPTitle") as Label).text
+		_chk("地下模式：信息卡打开（面板可见、标题含储能柜）", _main.get_node("UI/ScenePanel").visible and _card_title.contains("储能柜"), _card_title)
+		_main.call("_hide_line_card")
+		_chk("地下模式：信息卡关闭后面板隐藏", not _main.get_node("UI/ScenePanel").visible, "")
+		# 关地下：地下组藏、淡化归零、地面 slab 回来。
+		_main.call("set_underground", false, true)
+		_chk("地下模式：关后地下组隐藏、淡化归零、地面 slab 恢复", not _main.underground_on and not _ug.call("under_visible") and _main.campus.get_surface_fade() < 0.01 and not _main.campus.ground_hidden(), "fade=" + str(_main.campus.get_surface_fade()))
+		# 进场景自动退出地下模式。
+		_main.call("set_underground", true, true)
+		_main.call("enter_scene", "storage")
+		_chk("地下模式：进场景后自动退出地下模式", not _main.underground_on and not _ug.call("under_visible"), "on=" + str(_main.underground_on))
+		print("VERIFY-SUMMARY: PASS=", _passes, " FAIL=", _fails)
+		quit(1 if _fails > 0 else 0)
 		return false
 
 	var _panel = _main.get_node("UI/ScenePanel")

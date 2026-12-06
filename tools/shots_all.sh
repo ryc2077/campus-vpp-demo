@@ -62,6 +62,10 @@ shot "scene=overview&shot=1&hour=9&close=1" 17-transformer-closeup.png
 #   多云/阴两档的云量与贴图无图可验；与 00-overview 同机位同时刻，只换 wx）
 shot "shot=1&hour=9&wx=cloudy" 18-overview-cloudy.png
 shot "shot=1&hour=9&wx=overcast" 19-overview-overcast.png
+# 20–21：地下模式（2026-12-06 恢复线）：?under=1 进地下模式、直接落位；
+# 20 为正午（光伏满发、储能充电，①② 流光点流动），21 为 18:00（储能放电，② 反向）。
+shot "shot=1&hour=12&under=1" 20-underground-noon.png
+shot "shot=1&hour=18&under=1" 21-underground-discharge.png
 # R3 配电房雾色差分断言：05-dist（补偿开）与 05b（补偿关）必须像素不同，
 # 且同坐标采样须一冷一暖（补偿后约 51,77,77、补偿前约 59,86,67——采样点
 # (655,380) 当前落在深色变压器柜体上，不是北墙平坦区，见 tools/sample_png.py；

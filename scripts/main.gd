@@ -8,6 +8,8 @@ const StorageInteriorScene := preload("res://scenes/storage_interior.tscn")
 const PvDetailScene := preload("res://scenes/pv_detail.tscn")
 const ChargeDetailScene := preload("res://scenes/charge_detail.tscn")
 const GlbLoader = preload("res://scripts/glb_loader.gd")
+const UndergroundCables = preload("res://scripts/underground_cables.gd")
+const CableMap = preload("res://scripts/cable_map.gd")
 
 var campus_data: Dictionary = {}
 var strat_data: Dictionary = {}
@@ -59,6 +61,18 @@ var pv_detail: PvDetail
 var chg_detail: ChargeDetail
 var _storage_label: Dictionary = {}
 var _shell_mat: StandardMaterial3D
+## 地下电缆（2026-12-06 恢复线）：总览态的地下模式开关、电缆组与走向小图。
+var underground: Node = null
+var cable_map: Control = null
+var underground_on := false
+var _line_card_open := false
+var _line_card_idx := -1
+var _map_ms := 0
+var _fade_tween: Tween = null
+var _sun_shadow_saved := true
+var _press_pos := Vector2.ZERO
+var _pressing := false
+const UNDER_CAM := {"az": 0.3, "el": 0.95, "dist": 320.0, "target": [0.0, -4.0, -30.0]}
 
 func _ready() -> void:
 	# 字体兜底：project.godot 的 gui/theme/default_font 在本工程实测未生效
@@ -119,6 +133,7 @@ func _ready() -> void:
 	cls_model = ClassroomModel.new(classroom_data, current_wx, sim.price_at, sim.sun_shape)
 	_rebuild_classroom()
 	campus.build(campus_data)
+	_setup_underground()
 	weather.setup(weather_data, sun, env_node)
 	_setup_labels()
 	_setup_interiors()
@@ -132,6 +147,7 @@ func _ready() -> void:
 		_shell_mat = (campus.storage_shell[0].material_override as StandardMaterial3D) if not campus.storage_shell.is_empty() else null
 	_apply_url_params()
 	_apply_shadow_switch()
+	_apply_cmdline_args()
 	labels.debug_shot = _shot_mode # Round 2：shot 模式才打印标签去重叠诊断
 	_setup_glass()
 	if ui_font != null:
@@ -236,7 +252,24 @@ func _setup_ui() -> void:
 		shell_open = open
 		campus.set_shell_translucent(open)
 	)
-	panel.back_pressed.connect(func() -> void: exit_scene())
+	panel.back_pressed.connect(func() -> void:
+		if _line_card_open:
+			_hide_line_card()
+		else:
+			exit_scene()
+	)
+
+## 地下电缆组与走向小图（2026-12-06 恢复线）：挂在场景根下，不进 Campus
+##（地表淡化遍历 Campus 子树，地下组材质不参与淡化）。开关信号在 ui 侧。
+func _setup_underground() -> void:
+	underground = UndergroundCables.new()
+	add_child(underground)
+	underground.build()
+	cable_map = CableMap.new()
+	cable_map.visible = false
+	$UI.add_child(cable_map)
+	cable_map.setup(underground.map_cables(), underground.map_wells(), Callable(underground, "get_line_info"))
+	ui.underground_toggled.connect(func(on: bool) -> void: set_underground(on, false))
 
 ## URL 查询参数解析（web 才有；非 web 返回空字典）。_ready 开头调一次，
 ## _apply_url_params 复用结果，不重复解析。
@@ -303,6 +336,26 @@ func _apply_url_params() -> void:
 	# 会把场景面板顶到 ABC 底边之下）。
 	if params.has("abc"):
 		call_deferred("_deferred_open_abc")
+	# ?island=1：孤岛断电情景（线路 ③④ 中断），默认关。
+	if str(params.get("island", "")) in ["1", "true", "on"] and underground != null:
+		underground.island = true
+	# ?under=1：进地下模式（与 ?scene= 互斥，场景优先）。截图模式直接落位。
+	if params.has("under") and not params.has("scene"):
+		call_deferred("_deferred_underground")
+
+## 桌面 exe / Mac 命令行参数与环境变量（web 之外也生效）：
+## --under（或 UNDERGROUND=1）进地下模式；--island（或 ISLAND=1）孤岛情景。
+## Godot 用户参数在 -- 之后：campus-vpp-demo.exe -- --under。
+func _apply_cmdline_args() -> void:
+	var args := OS.get_cmdline_user_args()
+	if "--island" in args or str(OS.get_environment("ISLAND")) in ["1", "true", "on"]:
+		if underground != null:
+			underground.island = true
+	if "--under" in args or str(OS.get_environment("UNDERGROUND")) in ["1", "true", "on"]:
+		call_deferred("_deferred_underground")
+
+func _deferred_underground() -> void:
+	set_underground(true, _shot_mode)
 
 ## 阴影开/关对照开关（2026-12-05 噪点修复线）：03 教室噪点首要怀疑是 PSSM
 ## 阴影痤疮（未证实），需开/关对照截图定论。开关默认关着（生产不受影响）：
@@ -380,6 +433,8 @@ func _deferred_open_abc() -> void:
 
 ## 冻结帧：总览 → 目标机位的飞行在进度 u 处定格（内景取第一段：总览 → 楼前）。
 func _enter_frozen(key: String, u: float) -> void:
+	if underground_on:
+		set_underground(false, true)
 	if key == "overview":
 		_snap_to(scenes_data["overview"]["cam"])
 		_transformer_closeup = false # 冻结帧走总览正常机位，不用近景藏弧线
@@ -412,6 +467,8 @@ func _enter_instant(key: String) -> void:
 	# _enter_instant("storage") 即复现：机位回到配电房）。
 	_pending_entry = ""
 	_pending_exit = false
+	if underground_on:
+		set_underground(false, true)
 	if key == "overview":
 		if _close_cam:
 			# 变压器近景（T2，?close=1）：正北侧俯视箱体中心 (140, 2.0, 38)，
@@ -513,6 +570,8 @@ func _show_panel_for(key: String) -> void:
 	ui.layout_panels()
 
 func enter_scene(key: String) -> void:
+	if underground_on:
+		set_underground(false, true)
 	if key == "overview":
 		exit_scene()
 		return
@@ -572,6 +631,9 @@ func _on_landed(key: String) -> void:
 		rig.arm_limits(true)
 
 func exit_scene() -> void:
+	if underground_on:
+		set_underground(false, true)
+		return
 	_transformer_closeup = false # 回总览正常机位：弧线重新按场景判定
 	if active_scene == "" and not _pending_exit:
 		rig.fly_to(scenes_data["overview"]["cam"], 1000)
@@ -599,6 +661,109 @@ func exit_scene() -> void:
 func _on_exit_phase2() -> void:
 	_pending_exit = false
 	rig.fly_to(scenes_data["overview"]["cam"], 500)
+
+## 地面 / 地下模式切换（2026-12-06 恢复线，旧 HTML setView 同口径）：
+## 地下模式：地下组显示、井盖隐藏、地表淡化到 0.08、地面大 slab 隐藏、
+## 相机飞到高空俯视、太阳阴影关掉（否则淡化后的楼体阴影仍压进管沟）、
+## 标签与 V2G 弧线藏起、走向小图显示。地面模式反向恢复。
+## 只在总览态切换：场景内开地下先瞬时回总览（不走退出飞行）。
+func set_underground(on: bool, instant := false) -> void:
+	if underground == null or underground_on == on:
+		return
+	if _line_card_open:
+		_hide_line_card()
+	if on and active_scene != "":
+		_pending_entry = ""
+		_pending_exit = false
+		_restore_scene_state()
+		active_scene = ""
+		panel.visible = false
+		ui.layout_panels()
+		ui.set_scene_active("overview")
+	underground_on = on
+	underground.set_visible_under(on)
+	cable_map.visible = on and get_viewport().get_visible_rect().size.x >= 760.0
+	ui.set_underground_active(on)
+	labels.visible = not on
+	if on:
+		_sun_shadow_saved = sun.shadow_enabled
+		sun.shadow_enabled = false
+	else:
+		sun.shadow_enabled = _sun_shadow_saved
+	if _fade_tween != null and _fade_tween.is_valid():
+		_fade_tween.kill()
+	if instant:
+		campus.set_surface_fade(1.0 if on else 0.0)
+		_snap_to(UNDER_CAM if on else scenes_data["overview"]["cam"])
+	else:
+		_play_veil(1000)
+		_fade_tween = create_tween()
+		_fade_tween.tween_method(Callable(campus, "set_surface_fade"), campus.get_surface_fade(), 1.0 if on else 0.0, 1.0)
+		rig.fly_to(UNDER_CAM if on else scenes_data["overview"]["cam"], 1000)
+
+## 线路信息卡：复用场景面板（标题 + 实时功率/方向 + 说明 + 备注），
+## 图表藏起、返回按钮改“关闭”。点电缆/井/井盖/变电室时打开。
+func show_line_card(idx: int) -> void:
+	if underground == null:
+		return
+	var info: Dictionary = underground.get_line_info(idx, sim.state_at(hour))
+	_line_card_idx = idx
+	_line_card_open = true
+	panel.show_info(String(info["title"]), _line_card_rows(info))
+	ui.layout_panels()
+
+func _refresh_line_card() -> void:
+	if not _line_card_open or underground == null or _line_card_idx < -1:
+		return
+	var info: Dictionary = underground.get_line_info(_line_card_idx, sim.state_at(hour))
+	panel.set_live(_line_card_rows(info))
+
+func _hide_line_card() -> void:
+	_line_card_open = false
+	_line_card_idx = -1
+	panel.visible = false
+	ui.layout_panels()
+
+func _line_card_rows(info: Dictionary) -> Array:
+	return [
+		["实时功率", String(info["pow_text"])],
+		["功率方向", String(info["dir_text"])],
+		["线路说明", String(info["desc"])],
+		["备注", String(info["note"])],
+	]
+
+## 点击拾取（旧 HTML dragMoved<6 同口径：按压/抬起位移 <6px 才算点击，
+## 拖动旋转不触发）。只在总览态响应：地面模式点井盖（层 4），
+## 地下模式点电缆/井/变电室（层 2）。UI 按钮的点击不会走到这里。
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.button_index != MOUSE_BUTTON_LEFT:
+			return
+		if mb.pressed:
+			_press_pos = mb.position
+			_pressing = true
+		elif _pressing:
+			_pressing = false
+			if mb.position.distance_to(_press_pos) < 6.0:
+				_handle_underground_click(mb.position)
+
+func _handle_underground_click(screen_pos: Vector2) -> void:
+	if underground == null or active_scene != "":
+		return
+	var from := rig.project_ray_origin(screen_pos)
+	var to := from + rig.project_ray_normal(screen_pos) * 1000.0
+	var params := PhysicsRayQueryParameters3D.create(from, to)
+	params.collision_mask = PICK_CABLE_LAYER if underground_on else PICK_MANHOLE_LAYER
+	var hit: Dictionary = get_world_3d().direct_space_state.intersect_ray(params)
+	if hit.is_empty():
+		return
+	var col: Object = hit.get("collider")
+	if col != null and col.has_meta("line"):
+		show_line_card(int(col.get_meta("line")))
+
+const PICK_CABLE_LAYER := 2
+const PICK_MANHOLE_LAYER := 4
 
 func _process(delta: float) -> void:
 	_t += delta
@@ -630,6 +795,16 @@ func _process(delta: float) -> void:
 	if active_scene != "" and now_ms - _panel_ms > 400:
 		_panel_ms = now_ms
 		_refresh_panel()
+	# 地下模式：流光点按实时仿真运动；走向小图 400ms 刷新一次实时功率。
+	if underground != null and underground_on:
+		underground.update_frame(st, _t, delta)
+		if now_ms - _map_ms > 400:
+			_map_ms = now_ms
+			if cable_map != null and cable_map.visible:
+				cable_map.refresh(st)
+	if _line_card_open and now_ms - _panel_ms > 400:
+		_panel_ms = now_ms
+		_refresh_line_card()
 
 func _update_clock(st: Dictionary) -> void:
 	var mode := "谷段模式"
@@ -664,7 +839,10 @@ func _update_visuals(st: Dictionary, delta: float) -> void:
 		bar.position.x = campus.storage_rack_bar_cx[i] - full_w * (1.0 - f) / 2.0
 		var m: StandardMaterial3D = bar.material_override
 		var col := _soc_color(soc)
-		m.albedo_color = col
+		# 保留 alpha：地下模式淡化把条子压到 0.08，直接赋值会每帧刷回 1.0。
+		var bc := col
+		bc.a = m.albedo_color.a
+		m.albedo_color = bc
 		m.emission = col
 	# 车辆 SOC 条
 	for c in campus.car_fills:
@@ -675,7 +853,10 @@ func _update_visuals(st: Dictionary, delta: float) -> void:
 		fill.position.x = float(c["cx"]) - float(c.get("full_w", 3.4)) * (1.0 - cur_soc) / 2.0
 		var fm: StandardMaterial3D = fill.material_override
 		var fcol := Color("#fb923c") if (bool(c["v2g"]) and float(st["ev"]) > 1.0) else (Color("#e2574c") if cur_soc < 0.3 else Color("#2fbf71"))
-		fm.albedo_color = fcol
+		# 保留 alpha：同上，地下模式淡化不被每帧刷回。
+		var fc := fcol
+		fc.a = fm.albedo_color.a
+		fm.albedo_color = fc
 		fm.emission = fcol
 	# 夜晚窗户亮灯（按日光强度）
 	var rise: float = current_wx.get("rise", 6.0)
@@ -710,7 +891,7 @@ func _update_visuals(st: Dictionary, delta: float) -> void:
 	# 例外：变压器近景（?close=1，active_scene 仍是总览 ""）再藏一次——
 	# 弧线远段在该机位下恰成横贯左草地的水平细线（17 图调查），只藏近景，
 	# _close_cam 常驻也不影响切场景：进任何场景都经 _restore_scene_state 清标志。
-	var _arc_scene := (active_scene == "" or active_scene == "charge") and not _transformer_closeup
+	var _arc_scene := (active_scene == "" or active_scene == "charge") and not _transformer_closeup and not underground_on
 	chg_detail.visible = _arc_scene
 	if _arc_scene:
 		chg_detail.update_frame(float(st["ev"]), hour, _t, float(current_wx.get("pv_factor", 1.0)))

@@ -9,6 +9,7 @@ param(
   [string]$OutDir,
   [string]$Clicks = "",
   [string]$ShotNames = "",
+  [string]$ExtraArgs = "",
   [int]$WaitSeconds = 150,
   [int]$AfterClickSeconds = 12
 )
@@ -48,8 +49,10 @@ function Save-Screenshot([string]$Path) {
 
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 if (-not (Test-Path $ExePath)) { throw "exe not found: $ExePath" }
-Write-Output "Launching $ExePath --resolution 1024x720"
-$proc = Start-Process -FilePath $ExePath -ArgumentList "--resolution", "1024x720" -PassThru
+$exeArgs = @("--resolution", "1024x720")
+if ($ExtraArgs -ne "") { $exeArgs += $ExtraArgs -split " " }
+Write-Output "Launching $ExePath $($exeArgs -join ' ')"
+$proc = Start-Process -FilePath $ExePath -ArgumentList $exeArgs -PassThru
 Write-Output "PID=$($proc.Id) ProcessName=$($proc.ProcessName)"
 
 # wait for the main window to appear (up to 90s)

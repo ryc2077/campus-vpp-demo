@@ -27,6 +27,7 @@ var extra_box: HBoxContainer
 var live_box: VBoxContainer
 var chart: Charts
 var min_btn: Button
+var _back_btn: Button # 返回按钮：信息卡时改文案为“关闭”，build() 时恢复“返回总览”
 var _minimized := false
 var _cls_sel: OptionButton
 var _shell_btn: Button # 储能外壳开关按钮：进场自动开壳时 main.gd 靠它同步文案
@@ -38,6 +39,7 @@ func _ready() -> void:
 	live_box = $SPScroll/VBox/SPLive
 	chart = $SPScroll/VBox/SPChart
 	min_btn = $SPScroll/VBox/SPTitleRow/SPMinBtn
+	_back_btn = $SPScroll/VBox/SPBack
 	# 面板按钮与顶栏按钮共用 UITokens 一套 token（P2-4），不再用默认主题样式。
 	UITokens.style_solid_button(min_btn)
 	UITokens.style_solid_button($SPScroll/VBox/SPBack)
@@ -78,6 +80,10 @@ func _play_enter() -> void:
 
 func build(title: String, extra_kind: String, shell_open: bool) -> void:
 	title_label.text = title
+	# 信息卡之后进场景：图表恢复、返回按钮文案恢复（show_info 藏了图表、改了文案）。
+	chart.visible = not _minimized
+	if _back_btn != null:
+		_back_btn.text = "返回总览"
 	# 双开溢出修补（run 45297927902 的 16 图）：内容包进 SPScroll 后，换场景
 	# 回到顶部；set_live() 每 400ms 重建行，不在这里复位，免得用户滚不动。
 	($SPScroll as ScrollContainer).scroll_vertical = 0
@@ -124,6 +130,24 @@ func build(title: String, extra_kind: String, shell_open: bool) -> void:
 		_shell_btn = btn
 		_springs.attach(btn)
 		btn.custom_minimum_size = Vector2(0, 44)
+
+## 线路信息卡（2026-12-06 恢复线）：复用本面板，标题 + 实时数据行，
+## 图表藏起、返回按钮改“关闭”。main.gd 的 back_pressed 收到后只关卡、不退场景。
+func show_info(title: String, rows: Array) -> void:
+	title_label.text = title
+	($SPScroll as ScrollContainer).scroll_vertical = 0
+	_play_enter()
+	for c in extra_box.get_children():
+		c.queue_free()
+	_cls_sel = null
+	_shell_btn = null
+	if _minimized:
+		set_minimized(false)
+	set_live(rows)
+	chart.visible = false
+	if _back_btn != null:
+		_back_btn.text = "关闭"
+	visible = true
 
 ## 进场自动开壳时同步开关文案（build() 是进场前按旧 shell_open 建的，
 ## 不调这里文案会一直滞后）。用 set_pressed_no_signal，不再触发 toggled，

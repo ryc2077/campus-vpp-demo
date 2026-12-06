@@ -20,6 +20,7 @@ signal weather_selected(key: String)
 signal play_toggled(playing: bool)
 signal time_changed(hour: float)
 signal abc_toggle_pressed
+signal underground_toggled(on: bool)
 
 var strategies: Dictionary = {}
 var weather_order: Array = []
@@ -36,6 +37,7 @@ var _scene_panel: PanelContainer
 var _abc_tween: Tween
 var _abc_token := 0
 var _abc_exit_token := 0
+var _under_btn: Button = null # 地下模式开关（2026-12-06 恢复线）：顶栏动态建，与 ABCToggle 同款实色按钮
 
 @onready var clock_label: Label = %ClockLabel
 @onready var mode_chip: Label = %ModeChip
@@ -53,6 +55,18 @@ func _ready() -> void:
 	UITokens.style_solid_button(play_button)
 	UITokens.style_solid_button(%ABCToggle)
 	UITokens.style_solid_button(%ABCClose)
+	# 地下模式开关：放顶栏 ABCToggle 之后（天气按钮附近），样式与 ABCToggle 一致。
+	_under_btn = Button.new()
+	_under_btn.name = "BtnUnderground"
+	_under_btn.text = "地下模式"
+	_under_btn.toggle_mode = true
+	_under_btn.custom_minimum_size = Vector2(0, 44)
+	if font != null:
+		_under_btn.add_theme_font_override("font", font)
+	UITokens.style_solid_button(_under_btn)
+	get_node("TopBar/HBox").add_child(_under_btn)
+	_springs.attach(_under_btn)
+	_under_btn.pressed.connect(func() -> void: underground_toggled.emit(_under_btn.button_pressed))
 	get_viewport().size_changed.connect(_on_vp_resized)
 	call_deferred("_on_vp_resized")
 	time_slider.value_changed.connect(func(v: float) -> void:
@@ -108,6 +122,9 @@ func _on_vp_resized() -> void:
 func _apply_narrow_layout(w: float) -> void:
 	var title := get_node("TopBar/HBox/TitleLabel") as Label
 	var slider := %TimeSlider as HSlider
+	# 地下模式开关：672 以下缩成“地下”，免得顶栏溢出。
+	if _under_btn != null:
+		_under_btn.text = "地下" if w < 672.0 else "地下模式"
 	if w < 560.0:
 		mode_chip.visible = false
 		slider.visible = false
@@ -266,6 +283,11 @@ func set_scene_active(key: String) -> void:
 	for k in _scene_buttons:
 		var b: Button = _scene_buttons[k]
 		b.button_pressed = (k == key)
+
+## 地下模式开关同步（main.gd 调用；set_pressed_no_signal，不再触发 toggled，避免回环）。
+func set_underground_active(on: bool) -> void:
+	if _under_btn != null:
+		_under_btn.set_pressed_no_signal(on)
 
 func set_clock(hour: float, mode_text: String) -> void:
 	clock_label.text = SimEngine.fmt_hour(hour)
