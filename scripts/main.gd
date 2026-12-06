@@ -156,7 +156,6 @@ func _ready() -> void:
 		rig.fly_to(scenes_data["overview"]["cam"], 1000)
 	else:
 		_snap_to(scenes_data["overview"]["cam"])
-	_debug_dump("ready")
 
 func _apply_ui_font(n: Node) -> void:
 	# 递归给 $UI 下所有文字控件加字体 override（最高优先级）；场景切换后
@@ -347,29 +346,6 @@ func _apply_url_params() -> void:
 ## 桌面 exe / Mac 命令行参数与环境变量（web 之外也生效）：
 ## --under（或 UNDERGROUND=1）进地下模式；--island（或 ISLAND=1）孤岛情景。
 ## Godot 用户参数在 -- 之后：campus-vpp-demo.exe -- --under。
-## 诊断（临时）：把 CLI 参数与地下模式状态写进 shots/debug_underground.txt。
-## exe-screenshots 会把 shots/ 整个上传为 artifact，可据此判断 exe 里
-## --under 到底收没收到、set_underground 跑没跑。定位后即删。
-## 路径用 exe 位置推导（exe 在 exe-pkg/、shots 在同级），不依赖 CWD。
-func _debug_dump(tag: String) -> void:
-	var args: Array = OS.get_cmdline_user_args()
-	var full: Array = OS.get_cmdline_args()
-	var chip: String = ""
-	var mc: Label = get_node_or_null("UI/TopBar/HBox/ModeChip") as Label
-	if mc != null:
-		chip = mc.text
-	var fade_v: float = -1.0
-	if campus != null:
-		fade_v = campus.get_surface_fade()
-	var line: String = "%s tag=%s user_args=%s full_has_under=%s under=%s fade=%.2f cable_map_null=%s chip=%s" % [str(Time.get_ticks_msec()), tag, str(args), str("--under" in full), str(underground_on), fade_v, str(cable_map == null), chip]
-	var exe_dir: String = OS.get_executable_path().get_base_dir()
-	var shots_dir: String = exe_dir.get_base_dir().path_join("shots")
-	var f: FileAccess = FileAccess.open(shots_dir.path_join("debug_underground.txt"), FileAccess.WRITE_READ)
-	if f == null:
-		return
-	f.seek_end()
-	f.store_line(line)
-	f.close()
 
 func _apply_cmdline_args() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -725,9 +701,6 @@ func set_underground(on: bool, instant := false) -> void:
 		_fade_tween = create_tween()
 		_fade_tween.tween_method(Callable(campus, "set_surface_fade"), campus.get_surface_fade(), 1.0 if on else 0.0, 1.0)
 		rig.fly_to(UNDER_CAM if on else scenes_data["overview"]["cam"], 1000)
-	_debug_dump("set_underground")
-	# 诊断（临时）：把地下状态写进窗口标题，exe-screenshots 日志 150 秒后会再读一次标题。
-	DisplayServer.window_set_title("VPP under=%s fade=%.2f" % [str(underground_on), campus.get_surface_fade()])
 
 ## 线路信息卡：复用场景面板（标题 + 实时功率/方向 + 说明 + 备注），
 ## 图表藏起、返回按钮改“关闭”。点电缆/井/井盖/变电室时打开。
