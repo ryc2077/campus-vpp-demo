@@ -10,6 +10,7 @@ const ChargeDetailScene := preload("res://scenes/charge_detail.tscn")
 const GlbLoader = preload("res://scripts/glb_loader.gd")
 const UndergroundCables = preload("res://scripts/underground_cables.gd")
 const CableMap = preload("res://scripts/cable_map.gd")
+const QualitySettings = preload("res://scripts/quality_settings.gd")
 
 var campus_data: Dictionary = {}
 var strat_data: Dictionary = {}
@@ -39,6 +40,7 @@ var _skip_bg_comp := false # R3 差分对照：?bgcomp=0 跳过配电房 GLB 墙
 var _transformer_closeup := false # ?close=1 变压器近景（总览改近景机位）：V2G 弧线藏起
 var _freeze_u := -1.0 # ?freeze=0..1：冻结在飞行进度 u 处（慢速/逐帧检查缓动与弧线）
 var _glass_mode := "auto" # ?glass=0 关闭 / low 低质量 / high 高质量 / auto（窄屏自动降质）
+var _quality_tier := "balanced" # 当前画质档（2026-12-06 瘦身线）：high/balanced/smooth，默认均衡
 var _reduced := false # 减弱动效：停闪电/云漂移/树摆（P3-4），由 _set_reduced_motion 设置
 var _last_vp_w := 0.0
 var ui_font: Font # 中文字体：启动时加载，全 UI 的文字控件都显式挂上它
@@ -132,12 +134,18 @@ func _ready() -> void:
 	_rebuild_sim()
 	cls_model = ClassroomModel.new(classroom_data, current_wx, sim.price_at, sim.sun_shape)
 	_rebuild_classroom()
+	# 画质（2026-12-06 瘦身线）：须在 campus.build() 之前应用——各向异性是
+	# ProjectSettings，GLB 贴图创建时才读，build 之后改就晚了。?quality= 可强制。
+	_quality_tier = QualitySettings.resolve_tier(_url_params)
+	QualitySettings.apply_tier(get_viewport(), sun, _quality_tier)
+	print("[Main] 画质档：", _quality_tier, "（显卡：", RenderingServer.get_video_adapter_name(), "）")
 	campus.build(campus_data)
 	_setup_underground()
 	weather.setup(weather_data, sun, env_node)
 	_setup_labels()
 	_setup_interiors()
 	_setup_ui()
+	ui.set_quality_tier(_quality_tier) # 画质按钮同步到启动时应用的档位
 	# _shell_mat：GLB 已接管时指 GLB 壳材质（storage_glb_shell_mats[0]=Storage_Shell），
 	# SOC 变色（_update_visuals）才在可见的 GLB 壳上生效；GLB 加载失败走回退时
 	# storage_glb_shell_mats 为空，仍指程序化壳材质（storage_group 未隐藏）。
@@ -238,6 +246,11 @@ func _setup_ui() -> void:
 	ui.setup(strat_data, weather_data["order"], weather_data["presets"])
 	ui.scene_selected.connect(enter_scene)
 	ui.weather_selected.connect(set_weather)
+	ui.quality_selected.connect(func(tier: String) -> void:
+		_quality_tier = QualitySettings.apply_tier(get_viewport(), sun, tier)
+		QualitySettings.save_tier(_quality_tier)
+		print("[Main] 画质切换：", _quality_tier)
+	)
 	ui.play_toggled.connect(func(p: bool) -> void: playing = p)
 	ui.time_changed.connect(func(h: float) -> void:
 		hour = h
@@ -270,7 +283,6 @@ func _setup_underground() -> void:
 	$UI.add_child(cable_map)
 	cable_map.setup(underground.map_cables(), underground.map_wells(), Callable(underground, "get_line_info"))
 	ui.underground_toggled.connect(func(on: bool) -> void: set_underground(on, false))
-
 ## URL 查询参数解析（web 才有；非 web 返回空字典）。_ready 开头调一次，
 ## _apply_url_params 复用结果，不重复解析。
 func _parse_url_params() -> Dictionary:

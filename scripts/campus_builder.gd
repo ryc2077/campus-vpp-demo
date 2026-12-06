@@ -518,7 +518,9 @@ func _load_scene_glbs() -> void:
 	# 草丛拆分（2026-12-05 画质线 fix3）：草单独出 overview-v6h-grass.glb，
 	# 与主 GLB 同坐标系、挂同一原点；加载失败时草坪只是变稀疏，不影响主场景
 	#（程序化总览里本来就没有草丛回退件，地面仍是程序化草坪底色）。
-	GlbLoader.attach(self, "grass", "OverviewGrassGLB")
+	var grass_glb := GlbLoader.attach(self, "grass", "OverviewGrassGLB")
+	if grass_glb != null:
+		_convert_grass_to_multimesh(grass_glb)
 	# 储能站（旧全局坐标，Blender 中心 (64,30)；新位 (108,38)：经 (44,0,68)
 	# 偏移节点平移 +44/+68；含拼装补的半透明壳体）
 	var st_offset := Node3D.new()
@@ -541,6 +543,56 @@ func _load_scene_glbs() -> void:
 		charge_group.visible = false
 		charge_glb_active = true
 		_build_charge_glb_soc_bars(ch_glb)
+
+## 草 MultiMesh 化（2026-12-06 瘦身线）：草 GLB 是 12,862 个独立
+## MeshInstance3D，总览共约 14,494 个 draw call，PSSM 4 分割等于阴影通道
+## 把草再画 4 遍。改成一个 MultiMeshInstance3D（丛数不变，一棵不许少），
+## draw call 约 1,650（-89%）；草阴影常驻关闭（草细、影子弱，画面无可见差）。
+## 原节点只隐藏不删除：verify phase 17 的草株计数口径（不查 visible）不受影响。
+var grass_multimesh: MultiMeshInstance3D = null # 草 MultiMesh 本体（转换成功时）
+var grass_count := 0 # MultiMesh 实例数（应等于原草 MeshInstance3D 数，12,862）
+
+func _convert_grass_to_multimesh(grass_root: Node3D) -> void:
+	var instances: Array[MeshInstance3D] = []
+	_collect_grass_instances(grass_root, instances)
+	if instances.is_empty():
+		print("[Campus] 草 MultiMesh 化跳过：草根下无草实例")
+		return
+	var mesh := instances[0].mesh
+	if mesh == null:
+		print("[Campus] 草 MultiMesh 化跳过：草 mesh 为空")
+		return
+	for inst in instances:
+		if inst.mesh != mesh:
+			print("[Campus] 草 MultiMesh 化跳过：草 mesh 不唯一（", inst.name, "）")
+			return
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = mesh
+	mm.instance_count = instances.size()
+	var inv := grass_root.global_transform.affine_inverse()
+	for i in instances.size():
+		mm.set_instance_transform(i, inv * instances[i].global_transform)
+	var mmi := MultiMeshInstance3D.new()
+	mmi.name = "OverviewGrassMultiMesh"
+	mmi.multimesh = mm
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	grass_root.add_child(mmi)
+	for inst in instances:
+		inst.visible = false
+		inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	grass_multimesh = mmi
+	grass_count = instances.size()
+	print("[Campus] 草 MultiMesh 化：", grass_count, " 丛（原 ", instances.size(), " 个 MeshInstance3D 已隐藏，草阴影已关）")
+
+func _collect_grass_instances(node: Node, out: Array[MeshInstance3D]) -> void:
+	for child in node.get_children():
+		var mi := child as MeshInstance3D
+		if mi != null:
+			# 与 verify phase 17 同口径：名字 v5_grass 开头，或 mesh 名为 High Grass。
+			if mi.name.begins_with("v5_grass") or (mi.mesh != null and mi.mesh.resource_name == "High Grass"):
+				out.append(mi)
+		_collect_grass_instances(child, out)
 
 ## 树皮补色（2026-12-05 噪点修复线跟进）：Material.001 是 291 处树干/树枝
 ## 的树皮材质，.blend 里它的 Base Color 连着 bark003-color.jpg，但那张图

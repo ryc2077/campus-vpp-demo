@@ -1856,6 +1856,72 @@ func _process(_delta: float) -> bool:
 		_main.call("set_underground", true, true)
 		_main.call("enter_scene", "storage")
 		_chk("地下模式：进场景后自动退出地下模式", not _main.underground_on and not _ug.call("under_visible"), "on=" + str(_main.underground_on))
+		_phase = 19
+		return false
+
+	if _phase == 19:
+		# ---- 画质三档 + 草 MultiMesh（2026-12-06 瘦身线）----
+		var _qs19 = preload("res://scripts/quality_settings.gd")
+		var _vp19 := _main.get_viewport()
+		var _sun19 := _main.get_node("Sun") as DirectionalLight3D
+		# 三档切换：逐档应用并断言 viewport/太阳/分辨率/各向异性设置值。
+		# 均衡档须保持 PSSM 4 分割 + 420m（phase 0 有锁死的太阳断言）。
+		var _tiers19 := {
+			"high": [3, 4, 2, 420.0, 1.0],
+			"balanced": [2, 3, 2, 420.0, 1.0],
+			"smooth": [1, 2, 1, 200.0, 0.75],
+		}
+		for _tier19 in ["high", "balanced", "smooth"]:
+			_qs19.apply_tier(_vp19, _sun19, _tier19)
+			var _exp19: Array = _tiers19[_tier19]
+			_chk("画质 " + _tier19 + "：MSAA=" + str(_exp19[0]), _vp19.msaa_3d == int(_exp19[0]), str(_vp19.msaa_3d))
+			_chk("画质 " + _tier19 + "：各向异性=" + str(_exp19[1]), int(ProjectSettings.get_setting("rendering/textures/default_filters/anisotropic_filtering_level")) == int(_exp19[1]), str(ProjectSettings.get_setting("rendering/textures/default_filters/anisotropic_filtering_level")))
+			_chk("画质 " + _tier19 + "：PSSM=" + str(_exp19[2]), _sun19.directional_shadow_mode == int(_exp19[2]), str(_sun19.directional_shadow_mode))
+			_chk("画质 " + _tier19 + "：阴影距离=" + str(_exp19[3]), absf(_sun19.directional_shadow_max_distance - float(_exp19[3])) < 0.01, str(_sun19.directional_shadow_max_distance))
+			_chk("画质 " + _tier19 + "：分辨率缩放=" + str(_exp19[4]), absf(_vp19.scaling_3d_scale - float(_exp19[4])) < 0.01, str(_vp19.scaling_3d_scale))
+		# 切回默认均衡档。
+		_qs19.apply_tier(_vp19, _sun19, "balanced")
+		_chk("画质：恢复均衡档后 MSAA=4x", _vp19.msaa_3d == 2, str(_vp19.msaa_3d))
+		# 草 MultiMesh：本体存在、实例数=原草数（≥12000，一棵不许少）、
+		# 原节点全部隐藏且阴影关、本体阴影关。
+		var _grass_root19 := _main.get_node_or_null("Campus/OverviewGrassGLB")
+		var _mmi19 := _main.get_node_or_null("Campus/OverviewGrassGLB/OverviewGrassMultiMesh") as MultiMeshInstance3D
+		var _grass_n19 := 0
+		var _grass_hidden19 := true
+		var _grass_shadow_off19 := true
+		if _grass_root19 != null:
+			var _all19: Array = []
+			_collect_all(_grass_root19, _all19)
+			for _n19 in _all19:
+				var _mi19 := _n19 as MeshInstance3D
+				if _mi19 == null:
+					continue
+				var _is_g19 := String(_mi19.name).begins_with("v5_grass")
+				if not _is_g19 and _mi19.mesh != null and _mi19.mesh.resource_name == "High Grass":
+					_is_g19 = true
+				if not _is_g19:
+					continue
+				_grass_n19 += 1
+				if _mi19.visible:
+					_grass_hidden19 = false
+				if _mi19.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+					_grass_shadow_off19 = false
+		var _mm_n19 := -1
+		if _mmi19 != null and _mmi19.multimesh != null:
+			_mm_n19 = _mmi19.multimesh.instance_count
+		_chk("草 MultiMesh：本体存在", _mmi19 != null, str(_mmi19))
+		_chk("草 MultiMesh：实例数=原草数（≥12000）", _mm_n19 == _grass_n19 and _grass_n19 >= 12000, "mm=" + str(_mm_n19) + " orig=" + str(_grass_n19))
+		_chk("草 MultiMesh：原草节点全部隐藏", _grass_hidden19, "")
+		_chk("草 MultiMesh：原草节点阴影全关", _grass_shadow_off19, "")
+		_chk("草 MultiMesh：本体阴影关", _mmi19 != null and _mmi19.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, "")
+		# 画质切换控件：顶栏有 BtnQuality，且能同步到指定档位。
+		var _qb19 := _main.get_node_or_null("UI/TopBar/HBox/BtnQuality") as OptionButton
+		_chk("画质：顶栏有画质切换按钮", _qb19 != null, "")
+		if _qb19 != null:
+			_main.ui.set_quality_tier("smooth")
+			_chk("画质：按钮同步到流畅档", _qb19.selected == 2, str(_qb19.selected))
+			_main.ui.set_quality_tier("balanced")
+			_chk("画质：按钮同步回均衡档", _qb19.selected == 1, str(_qb19.selected))
 		print("VERIFY-SUMMARY: PASS=", _passes, " FAIL=", _fails)
 		quit(1 if _fails > 0 else 0)
 		return false

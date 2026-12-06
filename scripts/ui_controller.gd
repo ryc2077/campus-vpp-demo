@@ -21,6 +21,7 @@ signal play_toggled(playing: bool)
 signal time_changed(hour: float)
 signal abc_toggle_pressed
 signal underground_toggled(on: bool)
+signal quality_selected(tier: String)
 
 var strategies: Dictionary = {}
 var weather_order: Array = []
@@ -38,6 +39,10 @@ var _abc_tween: Tween
 var _abc_token := 0
 var _abc_exit_token := 0
 var _under_btn: Button = null # 地下模式开关（2026-12-06 恢复线）：顶栏动态建，与 ABCToggle 同款实色按钮
+var _quality_btn: OptionButton = null # 画质切换（2026-12-06 瘦身线）：顶栏动态建，放地下按钮之后
+var _quality_tiers := ["high", "balanced", "smooth"] # 与 QualitySettings.ORDER 同序
+var _quality_wide := ["高画质", "均衡", "流畅"] # 宽屏 item 文案
+var _quality_narrow := ["高", "均衡", "流畅"] # 窄屏（<672px）item 文案
 
 @onready var clock_label: Label = %ClockLabel
 @onready var mode_chip: Label = %ModeChip
@@ -67,6 +72,20 @@ func _ready() -> void:
 	get_node("TopBar/HBox").add_child(_under_btn)
 	_springs.attach(_under_btn)
 	_under_btn.pressed.connect(func() -> void: underground_toggled.emit(_under_btn.button_pressed))
+	# 画质切换：放地下按钮之后，三档（高/均衡/流畅）；样式与地下按钮一致。
+	_quality_btn = OptionButton.new()
+	_quality_btn.name = "BtnQuality"
+	_quality_btn.custom_minimum_size = Vector2(0, 44)
+	if font != null:
+		_quality_btn.add_theme_font_override("font", font)
+	for t in _quality_wide:
+		_quality_btn.add_item(t)
+	UITokens.style_solid_button(_quality_btn)
+	get_node("TopBar/HBox").add_child(_quality_btn)
+	_springs.attach(_quality_btn)
+	_quality_btn.item_selected.connect(func(idx: int) -> void:
+		quality_selected.emit(_quality_tiers[idx])
+	)
 	get_viewport().size_changed.connect(_on_vp_resized)
 	call_deferred("_on_vp_resized")
 	time_slider.value_changed.connect(func(v: float) -> void:
@@ -125,6 +144,14 @@ func _apply_narrow_layout(w: float) -> void:
 	# 地下模式开关：672 以下缩成“地下”，免得顶栏溢出。
 	if _under_btn != null:
 		_under_btn.text = "地下" if w < 672.0 else "地下模式"
+	# 画质切换：672 以下 item 文案缩短（“高画质”→“高”），免得顶栏溢出。
+	if _quality_btn != null:
+		var labels := _quality_narrow if w < 672.0 else _quality_wide
+		var sel := _quality_btn.selected
+		for i in _quality_btn.item_count:
+			_quality_btn.set_item_text(i, labels[i])
+		if sel >= 0:
+			_quality_btn.select(sel)
 	if w < 560.0:
 		mode_chip.visible = false
 		slider.visible = false
@@ -288,6 +315,14 @@ func set_scene_active(key: String) -> void:
 func set_underground_active(on: bool) -> void:
 	if _under_btn != null:
 		_under_btn.set_pressed_no_signal(on)
+
+## 画质档位同步（main.gd 调用；select() 不触发 item_selected，避免回环）。
+func set_quality_tier(tier: String) -> void:
+	if _quality_btn == null:
+		return
+	var idx := _quality_tiers.find(tier)
+	if idx >= 0:
+		_quality_btn.select(idx)
 
 func set_clock(hour: float, mode_text: String) -> void:
 	clock_label.text = SimEngine.fmt_hour(hour)
