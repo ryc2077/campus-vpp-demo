@@ -58,24 +58,28 @@ func _draw() -> void:
 		var mp := _to_map(w["pos"])
 		draw_circle(mp, 4.0, w["color"])
 		draw_arc(mp, 5.5, 0, TAU, 16, Color.WHITE, 1.5, true)
-	# 主线中段：色点 + 序号 + 实时功率（与 3D 同一 get_line_info 口径）。
+	# 主线中段：色点 + 数字序号 + 实时功率（与 3D 同一 get_line_info 口径）。
+	# 序号用阿拉伯数字：①–⑤ 在 NotoSansSC 里无字形，会画成 tofu 方框。
+	# 各线中段位置不同，用每线偏移错开（②④⑤ 都汇到配电房一带，不错开会叠字）。
+	var _label_off := [Vector2(0, 0), Vector2(-8, -20), Vector2(0, 0), Vector2(-48, -4), Vector2(14, 12)]
 	for c in _cables:
 		if not bool(c["main"]):
 			continue
 		var pts: Array = c["pts"]
 		var mid: Vector2 = pts[pts.size() * 2 / 5]
-		var mp := _to_map(mid)
+		var mp := _to_map(mid) + _label_off[int(c["line"])]
 		var info: Dictionary = _info_fn.call(int(c["line"]), _st) if _info_fn.is_valid() else {}
 		var kw := String(info.get("kw_short", ""))
-		var label: String = ["①", "②", "③", "④", "⑤"][int(c["line"])] + " " + kw
+		var label: String = str(int(c["line"]) + 1) + " " + kw
 		draw_circle(mp + Vector2(-8, -4), 5.0, c["color"])
 		draw_string(font, mp + Vector2(0, 0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color.WHITE)
-	# 端点短名：光伏 / 配电房 / 储能 / 电网 / 充电桩。
+	# 端点短名：只标分散的三处（光伏/电网/充电桩）。储能与配电房两端点在图上
+	# 只差 6px，标了也叠字；②④⑤ 的数字标签已落在汇合处，不再重复标。
 	var ends := [
-		[Vector2(-14, -85.5), "光伏"], [Vector2(120, 39), "配电房"],
-		[Vector2(110, 41), "储能"], [Vector2(-160, -140), "电网"],
-		[Vector2(46, 76), "充电桩"],
+		[Vector2(-14, -85.5), "光伏", Vector2(6, -6)],
+		[Vector2(-160, -140), "电网", Vector2(6, 16)],
+		[Vector2(46, 76), "充电桩", Vector2(-44, 4)],
 	]
 	for e in ends:
-		var mp := _to_map(e[0])
-		draw_string(font, mp + Vector2(6, -6), String(e[1]), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("#cbd5e1"))
+		var mp := _to_map(e[0]) + e[2]
+		draw_string(font, mp, String(e[1]), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("#cbd5e1"))
