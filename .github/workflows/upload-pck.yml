@@ -1,0 +1,79 @@
+name: Upload pck to release
+
+# Extract campus-vpp-demo.pck from a windows-export run artifact and
+# publish it as a GitHub Release asset (the installer downloads it on
+# first run). The .pck is cut out of the exported exe: first 97,496,576
+# bytes are the Godot 4.4 engine template, the rest is the .pck.
+# Never upload the ~135MB .pck from a local machine (gh.py credentials
+# only cover api.github.com, not uploads.github.com) — the runner's
+# GITHUB_TOKEN does the upload. The .pck is verified (size + SHA-256,
+# passed as dispatch inputs) before upload, so a wrong file can never
+# be published.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag that already exists (e.g. v2026.12.06-slim)"
+        required: true
+        default: "v2026.12.06-slim"
+      run_id:
+        description: "windows-export run id to take the exe from"
+        required: true
+        default: "47638553247"
+      artifact:
+        description: "Artifact name in that run"
+        required: true
+        default: "windows-export"
+      pck_size:
+        description: "Expected .pck size in bytes"
+        required: true
+        default: "142073600"
+      pck_sha256:
+        description: "Expected .pck SHA-256"
+        required: true
+        default: "25ae008daaf83ac03d5666bcd7fe62f0c1ddf1eed66a6137e6292f5f821ba5e9"
+
+jobs:
+  upload-pck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download exe artifact from windows-export run
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.artifact }}
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: exe-pkg
+
+      - name: Cut .pck out of the exe and verify it
+        run: |
+          ls -lh exe-pkg/
+          test -f exe-pkg/campus-vpp-demo.exe
+          EXE_SIZE=$(stat -c%s exe-pkg/campus-vpp-demo.exe)
+          echo "exe size: $EXE_SIZE"
+          test "$EXE_SIZE" = "239570176"
+          # template = first 97,496,576 bytes (190423 x 512); the rest is the .pck
+          dd if=exe-pkg/campus-vpp-demo.exe of=campus-vpp-demo.pck bs=512 skip=190423 status=none
+          # .pck must start with the Godot 4 pack magic "GDPC"
+          test "$(head -c 4 campus-vpp-demo.pck)" = "GDPC"
+          PCK_SIZE=$(stat -c%s campus-vpp-demo.pck)
+          echo "pck size: $PCK_SIZE"
+          test "$PCK_SIZE" = "${{ inputs.pck_size }}"
+          PCK_SHA=$(sha256sum campus-vpp-demo.pck | awk '{print $1}')
+          echo "pck sha256: $PCK_SHA"
+          test "$PCK_SHA" = "${{ inputs.pck_sha256 }}"
+
+      - name: Upload .pck to the existing release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload "${{ inputs.tag }}" \
+            --repo ryc2077/campus-vpp-demo \
+            --clobber \
+            campus-vpp-demo.pck

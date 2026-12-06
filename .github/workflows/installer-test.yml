@@ -1,0 +1,102 @@
+name: Installer test
+
+# Run the published installer for real on a Windows runner:
+# clean install dir -> run installer (downloads .pck, extracts engine,
+# launches game) -> verify files + SHA-256 -> screenshot the game ->
+# run installer a second time -> verify it skips the download.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag the installer + .pck are on"
+        required: true
+        default: "v2026.12.06-slim"
+
+jobs:
+  installer-test:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download installer from the release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release download "${{ inputs.tag }}" -p campus-vpp-demo-installer.exe --repo ryc2077/campus-vpp-demo
+          $size = (Get-Item campus-vpp-demo-installer.exe).Length
+          Write-Output "installer size: $size"
+          if ($size -ge 41943040) { throw "installer over 40MB: $size" }
+          (Get-FileHash campus-vpp-demo-installer.exe -Algorithm SHA256).Hash
+
+      - name: Clean install dir
+        shell: pwsh
+        run: |
+          Remove-Item "$env:LOCALAPPDATA\CampusVPPDemo" -Recurse -Force -ErrorAction SilentlyContinue
+          Write-Output "install dir cleaned"
+
+      - name: Run installer (first run, downloads .pck)
+        shell: pwsh
+        timeout-minutes: 20
+        run: |
+          .\campus-vpp-demo-installer.exe | Tee-Object -FilePath installer-run1.log
+          Write-Output "installer exit code: $LASTEXITCODE"
+          if ($LASTEXITCODE -ne 0) { throw "installer failed with exit $LASTEXITCODE" }
+          Get-Content installer-run1.log
+
+      - name: Verify installed files
+        shell: pwsh
+        run: |
+          $dir = "$env:LOCALAPPDATA\CampusVPPDemo"
+          Get-ChildItem $dir | Select-Object Name, Length
+          $pck = Join-Path $dir "campus-vpp-demo.pck"
+          $exe = Join-Path $dir "campus-vpp-demo.exe"
+          if (-not (Test-Path $pck)) { throw "pck missing" }
+          if (-not (Test-Path $exe)) { throw "exe missing" }
+          $pckHash = (Get-FileHash $pck -Algorithm SHA256).Hash
+          Write-Output "pck sha256: $pckHash"
+          if ($pckHash -ne "25AE008DAAF83AC03D5666BCD7FE62F0C1DDF1EED66A6137E6292F5F821BA5E9") { throw "pck SHA mismatch" }
+          $exeHash = (Get-FileHash $exe -Algorithm SHA256).Hash
+          Write-Output "exe sha256: $exeHash"
+          if ($exeHash -ne "A5DEA8DA15B9CD79872CF50CE28143F35A78E664D047519A06047491088356D3") { throw "exe SHA mismatch" }
+          Write-Output "files verified"
+
+      - name: Stop the game the installer launched
+        shell: pwsh
+        run: |
+          Start-Sleep -Seconds 10
+          Get-Process campus-vpp-demo -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+          Write-Output "installer-launched game stopped"
+
+      - name: Screenshot the installed game
+        shell: pwsh
+        run: .\tools\shot_exe.ps1 -ExePath "$env:LOCALAPPDATA\CampusVPPDemo\campus-vpp-demo.exe" -OutDir "$PWD\shots"
+
+      - name: Run installer again (must skip download)
+        shell: pwsh
+        timeout-minutes: 10
+        run: |
+          .\campus-vpp-demo-installer.exe | Tee-Object -FilePath installer-run2.log
+          Write-Output "installer exit code: $LASTEXITCODE"
+          if ($LASTEXITCODE -ne 0) { throw "second run failed with exit $LASTEXITCODE" }
+          Get-Content installer-run2.log
+          $log = Get-Content installer-run2.log -Raw
+          if ($log -notmatch "跳过下载") { throw "second run did NOT skip the download" }
+          if ($log -match "开始下载") { throw "second run started a download anyway" }
+          Write-Output "second run skipped the download as expected"
+          Start-Sleep -Seconds 10
+          Get-Process campus-vpp-demo -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+
+      - name: Upload test logs and screenshots
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: installer-test
+          path: |
+            installer-run1.log
+            installer-run2.log
+            shots/

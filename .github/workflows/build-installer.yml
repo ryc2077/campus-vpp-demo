@@ -1,0 +1,69 @@
+name: Build installer
+
+# Cross-compile the Windows installer (tools/installer, Go) on a Linux
+# runner and publish it as a GitHub Release asset. The installer embeds
+# tools/installer/template.xz (Godot 4.4 engine template, xz-compressed,
+# ~23MB); the built exe must stay under the 40MB competition-platform
+# upload limit (41,943,040 bytes). The installer downloads the .pck
+# (campus-vpp-demo.pck, uploaded by upload-pck.yml) on first run.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag that already exists (e.g. v2026.12.06-slim)"
+        required: true
+        default: "v2026.12.06-slim"
+
+jobs:
+  build-installer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify embedded template.xz
+        run: |
+          ls -lh tools/installer/
+          test -f tools/installer/template.xz
+          test -f tools/installer/main.go
+          test -f tools/installer/go.mod
+          XZ_SIZE=$(stat -c%s tools/installer/template.xz)
+          echo "template.xz size: $XZ_SIZE"
+          test "$XZ_SIZE" = "23123884"
+          XZ_SHA=$(sha256sum tools/installer/template.xz | awk '{print $1}')
+          echo "template.xz sha256: $XZ_SHA"
+          test "$XZ_SHA" = "307e0e8ca24f439eee92391fd383f7197581eda074f9316b0e771b07b4753c4c"
+          # round-trip: decompressed bytes must be the exact engine template
+          xz -dc tools/installer/template.xz | sha256sum
+          test "$(xz -dc tools/installer/template.xz | sha256sum | awk '{print $1}')" = "a5dea8da15b9cd79872cf50ce28143f35a78e664d047519a06047491088356d3"
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.23"
+
+      - name: Cross-compile installer for Windows
+        run: |
+          cd tools/installer
+          GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o ../../campus-vpp-demo-installer.exe .
+          cd ../..
+          ls -lh campus-vpp-demo-installer.exe
+          file campus-vpp-demo-installer.exe
+
+      - name: Verify installer size (< 40MB)
+        run: |
+          INST_SIZE=$(stat -c%s campus-vpp-demo-installer.exe)
+          echo "installer size: $INST_SIZE bytes"
+          test "$INST_SIZE" -lt 41943040
+          sha256sum campus-vpp-demo-installer.exe
+
+      - name: Upload installer to the existing release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload "${{ inputs.tag }}" \
+            --repo ryc2077/campus-vpp-demo \
+            --clobber \
+            campus-vpp-demo-installer.exe
