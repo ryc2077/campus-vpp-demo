@@ -1,0 +1,46 @@
+name: Mirror test
+
+# Test candidate gh-proxy mirrors for the .pck download. Each mirror must
+# serve the exact Release asset (SHA-256 verified) and ideally support
+# Range requests (needed by the installer's speed test + resume).
+# jsDelivr is NOT tested here: it only serves files committed to git, and
+# the 142MB .pck is a Release asset (not in git, over GitHub's 100MB
+# per-file limit), so cdn.jsdelivr.net/gh/ cannot serve it.
+
+on:
+  workflow_dispatch:
+
+jobs:
+  mirror-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Test mirrors
+        run: |
+          set -u
+          EXPECTED=25ae008daaf83ac03d5666bcd7fe62f0c1ddf1eed66a6137e6292f5f821ba5e9
+          RELPATH="ryc2077/campus-vpp-demo/releases/download/v2026.12.06-slim/campus-vpp-demo.pck"
+          test_mirror() {
+            name="$1"; url="$2"
+            echo "=== $name ==="
+            echo "URL: $url"
+            RANGE_CODE=$(curl -s -o /dev/null -w "%{http_code}" --max-time 30 -r 0-1048575 -L "$url" || echo "curl-failed")
+            echo "range-1MB http_code: $RANGE_CODE"
+            STATS=$(curl -s -L --max-time 600 -o "/tmp/pck-$name" -w "http=%{http_code} time=%{time_total}s speed=%{speed_download}B/s size=%{size_download}" "$url" || echo "curl-failed")
+            echo "download: $STATS"
+            SIZE=$(stat -c%s "/tmp/pck-$name" 2>/dev/null || echo 0)
+            SHA=$(sha256sum "/tmp/pck-$name" 2>/dev/null | awk '{print $1}')
+            if [ "$SHA" = "$EXPECTED" ]; then SHA_OK="OK"; else SHA_OK="MISMATCH"; fi
+            echo "RESULT $name size=$SIZE sha=$SHA_OK"
+            rm -f "/tmp/pck-$name"
+          }
+          test_mirror direct "https://github.com/$RELPATH"
+          test_mirror ghproxy-net "https://ghproxy.net/https://github.com/$RELPATH"
+          test_mirror mirror-ghproxy "https://mirror.ghproxy.com/https://github.com/$RELPATH"
+          test_mirror gh-proxy-com "https://gh-proxy.com/https://github.com/$RELPATH"
+          test_mirror ghfast-top "https://ghfast.top/https://github.com/$RELPATH"
+          test_mirror gitmirror "https://hub.gitmirror.com/https://github.com/$RELPATH"
+          test_mirror ghps-cc "https://ghps.cc/https://github.com/$RELPATH"
+          test_mirror gh-llkk "https://gh.llkk.cc/https://github.com/$RELPATH"
+          test_mirror gh-bugkiller "https://gh.bugkiller.top/https://github.com/$RELPATH"
+          echo "ALL DONE"
