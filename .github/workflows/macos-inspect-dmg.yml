@@ -1,0 +1,92 @@
+name: macOS dmg inspection (one-off)
+
+# One-off diagnostic: download a released .dmg, mount it on a macOS
+# runner and inspect the .app bundle the way a real user would receive
+# it — bundle structure, exec bit, architecture, signature, Info.plist,
+# .pck location, quarantine flags, Gatekeeper assessment — then try to
+# launch the binary exactly as-is (no chmod, no xattr strip) to see
+# whether it starts or fails and why.
+
+on:
+  workflow_dispatch:
+    inputs:
+      dmg_url:
+        description: "dmg URL to inspect"
+        required: true
+        default: "https://github.com/ryc2077/campus-vpp-demo/releases/download/v2026.12.06-slim/campus-vpp-demo.dmg"
+      expected_sha:
+        description: "expected SHA-256 (empty to skip check)"
+        required: false
+        default: "a5b6e6765114fe93f6e6d3ebb6007652789851a6066b22ab04cec9eef516c747"
+
+jobs:
+  inspect:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - name: Download dmg
+        run: |
+          curl -sL -o campus-vpp-demo.dmg "${{ inputs.dmg_url }}"
+          ls -lh campus-vpp-demo.dmg
+          shasum -a 256 campus-vpp-demo.dmg
+          if [ -n "${{ inputs.expected_sha }}" ]; then
+            echo "${{ inputs.expected_sha }}  campus-vpp-demo.dmg" | shasum -a 256 -c -
+          fi
+          hdiutil verify campus-vpp-demo.dmg
+
+      - name: Mount and inspect bundle
+        run: |
+          hdiutil attach -nobrowse -readonly campus-vpp-demo.dmg
+          VOL="/Volumes/Campus VPP Demo"
+          ls -la "$VOL"
+          APP="$VOL/campus-vpp-demo.app"
+          echo "=== .app top ==="
+          ls -la "$APP"
+          echo "=== Contents ==="
+          ls -la "$APP/Contents"
+          echo "=== Contents/MacOS ==="
+          ls -la "$APP/Contents/MacOS"
+          echo "=== Contents/Resources (head) ==="
+          ls -la "$APP/Contents/Resources" | head -30
+          BIN="$APP/Contents/MacOS/$(ls "$APP/Contents/MacOS" | head -1)"
+          echo "BIN=$BIN"
+          echo "=== binary perms / file / archs ==="
+          ls -l "$BIN"
+          file "$BIN"
+          lipo -archs "$BIN"
+          echo "=== codesign ==="
+          codesign --verify --verbose "$APP" 2>&1 || true
+          codesign -dv "$APP" 2>&1 || true
+          echo "=== Info.plist ==="
+          plutil -p "$APP/Contents/Info.plist" | head -50
+          echo "=== xattr / quarantine ==="
+          ls -l@ "$APP" || true
+          xattr -l "$APP" 2>&1 || true
+          echo "=== .pck location ==="
+          find "$APP" -name "*.pck" -exec ls -lh {} \;
+          echo "=== spctl (Gatekeeper assessment) ==="
+          spctl -a -vv "$APP" 2>&1 || true
+
+      - name: Launch binary as-is (no chmod, no xattr strip)
+        run: |
+          APP="/Volumes/Campus VPP Demo/campus-vpp-demo.app"
+          BIN="$APP/Contents/MacOS/$(ls "$APP/Contents/MacOS" | head -1)"
+          echo "launching: $BIN"
+          "$BIN" > /tmp/launch-as-is.log 2>&1 &
+          PID=$!
+          echo "pid $PID"
+          sleep 25
+          if kill -0 $PID 2>/dev/null; then
+            echo "RESULT: still running after 25s"
+            kill $PID || true
+            sleep 2
+          else
+            echo "RESULT: exited before 25s"
+          fi
+          wait $PID 2>/dev/null; echo "exit code: $?"
+          echo "--- launch log tail ---"
+          tail -60 /tmp/launch-as-is.log || true
+
+      - name: Detach dmg
+        if: always()
+        run: hdiutil detach "/Volumes/Campus VPP Demo" || true
