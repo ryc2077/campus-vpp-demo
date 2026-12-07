@@ -41,10 +41,10 @@ var templateXZ []byte
 
 const (
 	// 资源包在 Release 里的相对路径；各镜像源都是在这个前面加前缀。
-	pckRelPath = "ryc2077/campus-vpp-demo/releases/download/v2026.12.06-slim/campus-vpp-demo.pck"
+	pckRelPath = "ryc2077/campus-vpp-demo/releases/download/v2026.12.07-perf/campus-vpp-demo.pck"
 	// 资源包期望值（从瘦身版 exe 截出，commit ca639d10，2026-12-06 实测）。
-	pckSHA256 = "25ae008daaf83ac03d5666bcd7fe62f0c1ddf1eed66a6137e6292f5f821ba5e9"
-	pckSize   = 142073600
+	pckSHA256 = "4648a43e6c9c974be8ced36c77865854d9cd47f909e5827a67a7c35e8799d1d4"
+	pckSize   = 142078320
 	// 引擎模板期望值（exe 前 97,496,576 字节，commit ca639d10）。
 	templateSHA256 = "a5dea8da15b9cd79872cf50ce28143f35a78e664d047519a06047491088356d3"
 
