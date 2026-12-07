@@ -65,12 +65,15 @@ const (
 // 最后是 GitHub 直连兜底。下载前会实测排序，所以这里的顺序只影响测速
 // 结果相同时的先后。
 // 实测（2026-12-07，GitHub runner 全量下载 + SHA 校验）：
-//   gh-proxy.com 27.6MB/s ✓、ghfast.top 2.8MB/s ✓、ghproxy.net 全量下
-//   载 502（测速段能通，留着当候选）；mirror.ghproxy.com、gitmirror、
-//   ghps.cc（403）、gh.llkk.cc（522）、gh.bugkiller.top 全挂，已剔除。
+//   gh-proxy.org 40.0MB/s ✓、gh-proxy.com 27.6MB/s ✓、ghfast.top 2.8MB/s ✓、
+//   ghproxy.net 能下但慢（392KB/s，偶发 502，留着当候选）；mirror.ghproxy.com、
+//   gitmirror、ghps.cc（403）、gh.llkk.cc（522）、gh.bugkiller.top、ghproxy.cn、
+//   ghproxy.cc、gh.ddlc.top（429）、gh.b52m.cn、gh.jiasu.in、ghfile.geekertao.top
+//   （429）、mirrors.chenby.cn 全挂，已剔除。
 //   jsDelivr 走不通：它只给 git 里提交的文件加速，.pck 是 Release 资产
 //   不在 git 里（142MB 也超 GitHub 单文件 100MB 上限，根本提交不进去）。
 var pckSources = []string{
+	"https://gh-proxy.org/https://github.com/" + pckRelPath,
 	"https://gh-proxy.com/https://github.com/" + pckRelPath,
 	"https://ghfast.top/https://github.com/" + pckRelPath,
 	"https://ghproxy.net/https://github.com/" + pckRelPath,
