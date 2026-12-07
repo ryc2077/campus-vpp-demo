@@ -40,9 +40,9 @@ var _abc_token := 0
 var _abc_exit_token := 0
 var _under_btn: Button = null # 地下模式开关（2026-12-06 恢复线）：顶栏动态建，与 ABCToggle 同款实色按钮
 var _quality_btn: OptionButton = null # 画质切换（2026-12-06 瘦身线）：顶栏动态建，放地下按钮之后
-var _quality_tiers := ["high", "balanced", "smooth"] # 与 QualitySettings.ORDER 同序
-var _quality_wide := ["高画质", "均衡", "流畅"] # 宽屏 item 文案
-var _quality_narrow := ["高", "均衡", "流畅"] # 窄屏（<672px）item 文案
+var _quality_tiers := ["high", "balanced", "smooth", "igpu"] # 与 QualitySettings.ORDER 同序
+var _quality_wide := ["高画质", "均衡", "流畅", "核显"] # 宽屏 item 文案
+var _quality_narrow := ["高", "均衡", "流畅", "核显"] # 窄屏（<672px）item 文案
 
 @onready var clock_label: Label = %ClockLabel
 @onready var mode_chip: Label = %ModeChip

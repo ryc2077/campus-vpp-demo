@@ -40,7 +40,11 @@ var _skip_bg_comp := false # R3 差分对照：?bgcomp=0 跳过配电房 GLB 墙
 var _transformer_closeup := false # ?close=1 变压器近景（总览改近景机位）：V2G 弧线藏起
 var _freeze_u := -1.0 # ?freeze=0..1：冻结在飞行进度 u 处（慢速/逐帧检查缓动与弧线）
 var _glass_mode := "auto" # ?glass=0 关闭 / low 低质量 / high 高质量 / auto（窄屏自动降质）
-var _quality_tier := "balanced" # 当前画质档（2026-12-06 瘦身线）：high/balanced/smooth，默认均衡
+var _quality_tier := "balanced" # 当前画质档（2026-12-07 性能线）：high/balanced/smooth/igpu，默认均衡
+var _perf_path := "" # 性能日志路径（2026-12-07 性能线）：exe 目录写不下时回落 user://
+var _perf_accum := 0.0
+var _perf_frames := 0
+var _perf_started_ms := 0
 var _reduced := false # 减弱动效：停闪电/云漂移/树摆（P3-4），由 _set_reduced_motion 设置
 var _last_vp_w := 0.0
 var ui_font: Font # 中文字体：启动时加载，全 UI 的文字控件都显式挂上它
@@ -142,6 +146,10 @@ func _ready() -> void:
 	campus.build(campus_data)
 	_setup_underground()
 	weather.setup(weather_data, sun, env_node)
+	# 核显档的草密度/雾效（2026-12-07 性能线）：须在 weather.setup 之后调，
+	# 否则 setup 会把雾开关重新打开；草 MultiMesh 在 campus.build 里才建好。
+	QualitySettings.apply_scene_tier(_quality_tier, campus.grass_multimesh, env_node.environment)
+	_setup_perf_log()
 	_setup_labels()
 	_setup_interiors()
 	_setup_ui()
@@ -248,6 +256,7 @@ func _setup_ui() -> void:
 	ui.weather_selected.connect(set_weather)
 	ui.quality_selected.connect(func(tier: String) -> void:
 		_quality_tier = QualitySettings.apply_tier(get_viewport(), sun, tier)
+		QualitySettings.apply_scene_tier(_quality_tier, campus.grass_multimesh, env_node.environment)
 		QualitySettings.save_tier(_quality_tier)
 		print("[Main] 画质切换：", _quality_tier)
 	)
@@ -778,7 +787,45 @@ func _handle_underground_click(screen_pos: Vector2) -> void:
 const PICK_CABLE_LAYER := 2
 const PICK_MANHOLE_LAYER := 4
 
+## 性能日志（2026-12-07 性能线）：写 GPU 型号、画质档、每 2 秒一行帧率/帧耗时。
+## 优先写 exe 所在目录（安装器装到 %LOCALAPPDATA%\CampusVPPDemo，perf.log 就在
+## 游戏目录里，用户直接能找到）；写不下时回落 user://（Windows 上是
+## %APPDATA%\Godot\app_userdata\Campus VPP Demo\perf.log）。
+func _setup_perf_log() -> void:
+	var exe_dir := OS.get_executable_path().get_base_dir()
+	var p := exe_dir.path_join("perf.log")
+	var f := FileAccess.open(p, FileAccess.WRITE)
+	if f == null:
+		p = "user://perf.log"
+		f = FileAccess.open(p, FileAccess.WRITE)
+	if f == null:
+		print("[Perf] 日志写不下（exe 目录与 user:// 都打不开）")
+		return
+	_perf_path = p
+	_perf_started_ms = Time.get_ticks_msec()
+	f.store_line("Campus VPP Demo perf log")
+	f.store_line("gpu=" + RenderingServer.get_video_adapter_name())
+	f.store_line("tier=" + _quality_tier + " msaa=" + str(get_viewport().msaa_3d) + " scale=" + str(get_viewport().scaling_3d_scale) + " shadows=" + str(sun.shadow_enabled))
+	f.close()
+	print("[Perf] 日志写到：", _perf_path)
+
 func _process(delta: float) -> void:
+	# 性能采样：每 2 秒往 perf.log 追加一行；写失败就停，不刷屏。
+	if _perf_path != "":
+		_perf_accum += delta
+		_perf_frames += 1
+		if _perf_accum >= 2.0 and _perf_frames > 0:
+			var avg_ms := _perf_accum / float(_perf_frames) * 1000.0
+			var fps := float(_perf_frames) / _perf_accum
+			var pf := FileAccess.open(_perf_path, FileAccess.READ_WRITE)
+			if pf != null:
+				pf.seek_end()
+				pf.store_line("t=%.1fs fps=%.1f frame_ms=%.1f tier=%s" % [(Time.get_ticks_msec() - _perf_started_ms) / 1000.0, fps, avg_ms, _quality_tier])
+				pf.close()
+			else:
+				_perf_path = ""
+			_perf_accum = 0.0
+			_perf_frames = 0
 	_t += delta
 	# 视口宽度变化超过 50px 时重算玻璃质量（窗口缩放/旋转时降质或恢复）
 	var vw := get_viewport().get_visible_rect().size.x

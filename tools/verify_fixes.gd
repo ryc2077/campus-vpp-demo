@@ -1860,18 +1860,21 @@ func _process(_delta: float) -> bool:
 		return false
 
 	if _phase == 19:
-		# ---- 画质三档 + 草 MultiMesh（2026-12-06 瘦身线）----
+		# ---- 画质四档 + 草 MultiMesh（2026-12-06 瘦身线，2026-12-07 性能线加核显档）----
 		var _qs19 = preload("res://scripts/quality_settings.gd")
 		var _vp19 := _main.get_viewport()
 		var _sun19 := _main.get_node("Sun") as DirectionalLight3D
-		# 三档切换：逐档应用并断言 viewport/太阳/分辨率/各向异性设置值。
+		# 四档切换：逐档应用并断言 viewport/太阳/分辨率/各向异性/阴影开关设置值。
 		# 均衡档须保持 PSSM 4 分割 + 420m（phase 0 有锁死的太阳断言）。
+		# 核显档：MSAA 关、各向异性关、PSSM 2 分割（阴影已关，值仅占位）、阴影距离 0、
+		# 分辨率 0.5、太阳阴影关。
 		var _tiers19 := {
-			"high": [3, 4, 2, 420.0, 1.0],
-			"balanced": [2, 3, 2, 420.0, 1.0],
-			"smooth": [1, 2, 1, 200.0, 0.75],
+			"high": [3, 4, 2, 420.0, 1.0, true],
+			"balanced": [2, 3, 2, 420.0, 1.0, true],
+			"smooth": [1, 2, 1, 200.0, 0.75, true],
+			"igpu": [0, 0, 1, 0.0, 0.5, false],
 		}
-		for _tier19 in ["high", "balanced", "smooth"]:
+		for _tier19 in ["high", "balanced", "smooth", "igpu"]:
 			_qs19.apply_tier(_vp19, _sun19, _tier19)
 			var _exp19: Array = _tiers19[_tier19]
 			_chk("画质 " + _tier19 + "：MSAA=" + str(_exp19[0]), _vp19.msaa_3d == int(_exp19[0]), str(_vp19.msaa_3d))
@@ -1879,9 +1882,11 @@ func _process(_delta: float) -> bool:
 			_chk("画质 " + _tier19 + "：PSSM=" + str(_exp19[2]), _sun19.directional_shadow_mode == int(_exp19[2]), str(_sun19.directional_shadow_mode))
 			_chk("画质 " + _tier19 + "：阴影距离=" + str(_exp19[3]), absf(_sun19.directional_shadow_max_distance - float(_exp19[3])) < 0.01, str(_sun19.directional_shadow_max_distance))
 			_chk("画质 " + _tier19 + "：分辨率缩放=" + str(_exp19[4]), absf(_vp19.scaling_3d_scale - float(_exp19[4])) < 0.01, str(_vp19.scaling_3d_scale))
+			_chk("画质 " + _tier19 + "：太阳阴影开关=" + str(_exp19[5]), _sun19.shadow_enabled == bool(_exp19[5]), str(_sun19.shadow_enabled))
 		# 切回默认均衡档。
 		_qs19.apply_tier(_vp19, _sun19, "balanced")
 		_chk("画质：恢复均衡档后 MSAA=4x", _vp19.msaa_3d == 2, str(_vp19.msaa_3d))
+		_chk("画质：恢复均衡档后太阳阴影开", _sun19.shadow_enabled, str(_sun19.shadow_enabled))
 		# 草 MultiMesh：本体存在、实例数=原草数（≥12000，一棵不许少）、
 		# 原节点全部隐藏且阴影关、本体阴影关。
 		var _grass_root19 := _main.get_node_or_null("Campus/OverviewGrassGLB")
@@ -1920,8 +1925,20 @@ func _process(_delta: float) -> bool:
 		if _qb19 != null:
 			_main.ui.set_quality_tier("smooth")
 			_chk("画质：按钮同步到流畅档", _qb19.selected == 2, str(_qb19.selected))
+			_main.ui.set_quality_tier("igpu")
+			_chk("画质：按钮同步到核显档", _qb19.selected == 3, str(_qb19.selected))
 			_main.ui.set_quality_tier("balanced")
 			_chk("画质：按钮同步回均衡档", _qb19.selected == 1, str(_qb19.selected))
+		# 核显档的场景级设置（2026-12-07 性能线）：草密度减半、雾关；切回均衡档恢复。
+		# 草 GLB 未加载时 _mmi19 为空，跳过这两组（与上方草本体断言的口径一致）。
+		if _mmi19 != null and _mmi19.multimesh != null:
+			var _env19 := _main.get_node("WorldEnvironment").environment as Environment
+			_qs19.apply_scene_tier("igpu", _mmi19, _env19)
+			_chk("核显档：草可见数减半", _mmi19.multimesh.visible_instance_count == int(_mmi19.multimesh.instance_count * 0.5), str(_mmi19.multimesh.visible_instance_count))
+			_chk("核显档：雾关", _env19 != null and not _env19.fog_enabled, str(_env19.fog_enabled if _env19 != null else "no-env"))
+			_qs19.apply_scene_tier("balanced", _mmi19, _env19)
+			_chk("均衡档：草可见数恢复全部", _mmi19.multimesh.visible_instance_count == -1, str(_mmi19.multimesh.visible_instance_count))
+			_chk("均衡档：雾开", _env19 != null and _env19.fog_enabled, str(_env19.fog_enabled if _env19 != null else "no-env"))
 		print("VERIFY-SUMMARY: PASS=", _passes, " FAIL=", _fails)
 		quit(1 if _fails > 0 else 0)
 		return false
