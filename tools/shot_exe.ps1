@@ -11,7 +11,8 @@ param(
   [string]$ShotNames = "",
   [string]$ExtraArgs = "",
   [int]$WaitSeconds = 150,
-  [int]$AfterClickSeconds = 12
+  [int]$AfterClickSeconds = 12,
+  [switch]$NoArgs
 )
 
 Add-Type -AssemblyName System.Windows.Forms
@@ -49,7 +50,8 @@ function Save-Screenshot([string]$Path) {
 
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 if (-not (Test-Path $ExePath)) { throw "exe not found: $ExePath" }
-$exeArgs = @("--resolution", "1024x720")
+$exeArgs = @()
+if (-not $NoArgs) { $exeArgs += "--resolution", "1024x720" }
 if ($ExtraArgs -ne "") { $exeArgs += $ExtraArgs -split " " }
 Write-Output "Launching $ExePath $($exeArgs -join ' ')"
 $proc = Start-Process -FilePath $ExePath -ArgumentList $exeArgs -PassThru

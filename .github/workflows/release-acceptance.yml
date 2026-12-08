@@ -1,0 +1,140 @@
+name: Release acceptance (fresh machine, double-click)
+
+# Acceptance test the user asked for (2026-12-08): on a FRESH runner,
+# download the RELEASED exe/dmg (the exact files the user gets), run them
+# with NO arguments — exactly like double-clicking — and screenshot the
+# main UI. A green CI build does not count; this proves a new machine +
+# released file + double-click = main UI. If either side fails, keep
+# fixing; do not call the fix done on "runs on a runner".
+# Mac gate: alive at 300 s AND real CPU work (deadlock = ~0% CPU).
+# Screenshots are eyeballed from the artifacts before shipping.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to test"
+        required: true
+        default: "v2026.12.07-perf"
+      exe_size:
+        description: "Expected exe size in bytes"
+        required: true
+        default: "239574896"
+      exe_sha256:
+        description: "Expected exe SHA-256"
+        required: true
+        default: "c1660615730990773ffcb5c092ea459eac4da101e6e45d7bb2f8de82e3866a55"
+      dmg_size:
+        description: "Expected dmg size in bytes"
+        required: true
+        default: "203526377"
+      dmg_sha256:
+        description: "Expected dmg SHA-256"
+        required: true
+        default: "492004b31c4ffe64219445f8aaef407cd115065ecb862816c26db164a56e89b5"
+
+jobs:
+  accept-windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download released exe
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "${{ inputs.tag }}" --repo ryc2077/campus-vpp-demo --pattern campus-vpp-demo.exe --dir rel-pkg
+          Get-ChildItem rel-pkg
+          $size = (Get-Item rel-pkg\campus-vpp-demo.exe).Length
+          if ($size -ne ${{ inputs.exe_size }}) { throw "exe size $size != ${{ inputs.exe_size }}" }
+          $sha = (Get-FileHash rel-pkg\campus-vpp-demo.exe -Algorithm SHA256).Hash.ToLower()
+          if ($sha -ne "${{ inputs.exe_sha256 }}") { throw "exe sha $sha != ${{ inputs.exe_sha256 }}" }
+          Write-Output "exe verified: size=$size sha=$sha"
+
+      # No args at all (like double-click); -NoArgs skips the usual
+      # --resolution flag in shot_exe.ps1. No clicks: overview only.
+      - name: Launch exe (no args) and screenshot
+        shell: pwsh
+        run: .\tools\shot_exe.ps1 -ExePath "$PWD\rel-pkg\campus-vpp-demo.exe" -OutDir "$PWD\shots" -NoArgs
+
+      - name: Show perf.log if present
+        shell: pwsh
+        if: always()
+        run: |
+          $p = Get-ChildItem -Recurse -Filter perf.log -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($p) { Write-Output $p.FullName; Get-Content $p.FullName } else { Write-Output "no perf.log found" }
+
+      - name: Upload screenshots
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: accept-windows-shots
+          path: shots/
+
+  accept-macos:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download released dmg
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "${{ inputs.tag }}" --repo ryc2077/campus-vpp-demo --pattern campus-vpp-demo.dmg --dir rel-pkg
+          ls -lh rel-pkg/
+          test "$(stat -f%z rel-pkg/campus-vpp-demo.dmg)" = "${{ inputs.dmg_size }}"
+          test "$(shasum -a 256 rel-pkg/campus-vpp-demo.dmg | awk '{print $1}')" = "${{ inputs.dmg_sha256 }}"
+          echo "dmg verified"
+
+      # Mount the released dmg and launch the .app binary with NO
+      # arguments — exactly like double-clicking. (The stdout redirect
+      # is not an argument; it only saves the engine log.)
+      - name: Mount dmg and launch with no args
+        run: |
+          hdiutil attach -nobrowse -readonly rel-pkg/campus-vpp-demo.dmg
+          APP="/Volumes/Campus VPP Demo/campus-vpp-demo.app"
+          BIN="$APP/Contents/MacOS/$(ls "$APP/Contents/MacOS" | head -1)"
+          echo "binary: $BIN"
+          mkdir -p shots
+          "$BIN" > /tmp/accept-launch.log 2>&1 &
+          PID=$!
+          echo "pid $PID"
+          cpu_seconds() { ps -o cputime= -p $PID 2>/dev/null | awk -F: '{s=0; for(i=1;i<=NF;i++){s=s*60+$i}; print s}'; }
+          sleep 60
+          if ! kill -0 $PID 2>/dev/null; then echo "exited before 60s"; tail -40 /tmp/accept-launch.log || true; exit 1; fi
+          screencapture -x "$PWD/shots/00-accept-60s.png" || echo "SCREENCAPTURE FAILED"
+          CPU60=$(cpu_seconds); echo "cpu_time@60s=${CPU60}s"
+          sleep 120
+          if ! kill -0 $PID 2>/dev/null; then echo "exited before 180s"; tail -40 /tmp/accept-launch.log || true; exit 1; fi
+          screencapture -x "$PWD/shots/01-accept-180s.png" || echo "SCREENCAPTURE FAILED"
+          CPU180=$(cpu_seconds); echo "cpu_time@180s=${CPU180}s"
+          sleep 120
+          ALIVE=0; kill -0 $PID 2>/dev/null && ALIVE=1
+          screencapture -x "$PWD/shots/02-accept-300s.png" || echo "SCREENCAPTURE FAILED"
+          CPU300=$(cpu_seconds); echo "cpu_time@300s=${CPU300}s alive=$ALIVE"
+          echo "--- launch log tail ---"
+          tail -20 /tmp/accept-launch.log || true
+          echo "--- perf.log ---"
+          cat ~/Library/Application\ Support/Godot/app_userdata/Campus\ VPP\ Demo/perf.log 2>&1 | tail -5 || echo "no perf.log"
+          # Deadlock test (floats need integer compare: truncate first).
+          PASS=0; CPU300I=${CPU300%.*}; CPU180I=${CPU180%.*}
+          if [ "$ALIVE" = "1" ] && [ "${CPU300I:-0}" -gt 60 ] && [ "${CPU300I:-0}" -gt "${CPU180I:-0}" ]; then PASS=1; fi
+          if [ "$PASS" != "1" ]; then sample $PID 3 -file shots/sample-stuck.txt 2>&1 || true; fi
+          kill $PID 2>/dev/null || true; sleep 2; kill -9 $PID 2>/dev/null || true
+          cp /tmp/accept-launch.log shots/ 2>/dev/null || true
+          hdiutil detach "/Volumes/Campus VPP Demo" || true
+          if [ "$PASS" != "1" ]; then echo "ERROR: released dmg did not do real work within 300s"; exit 1; fi
+
+      - name: Upload screenshots
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: accept-macos-shots
+          path: shots/
