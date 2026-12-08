@@ -25,6 +25,10 @@ on:
         description: "how long to watch the app (seconds)"
         required: false
         default: "300"
+      driver:
+        description: "rendering driver: default (Forward+/Metal) or opengl3 (GL Compatibility)"
+        required: false
+        default: "default"
 
 jobs:
   diagnose:
@@ -51,7 +55,11 @@ jobs:
           echo "$BIN" > diag/bin-path.txt
           # Launch exactly as a user gets it: no chmod, no xattr strip.
           # --verbose so the engine log shows where startup stops.
-          "$BIN" --verbose > /tmp/launch.log 2>&1 &
+          if [ "${{ inputs.driver }}" = "opengl3" ]; then
+            "$BIN" --verbose --rendering-driver opengl3 > /tmp/launch.log 2>&1 &
+          else
+            "$BIN" --verbose > /tmp/launch.log 2>&1 &
+          fi
           echo $! > diag/pid.txt
           echo "launched pid $(cat diag/pid.txt)"
 
