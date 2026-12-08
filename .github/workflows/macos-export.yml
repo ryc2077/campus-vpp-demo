@@ -111,6 +111,27 @@ jobs:
         timeout-minutes: 10
         run: ~/godot-cache/Godot_v4.4-stable_linux.x86_64 --headless --path . -s tools/verify_fixes.gd
 
+      # Mac fix (2026-12-08): Godot 4.4 Forward+ deadlocks on macOS at
+      # startup — upstream #102812. The main thread holds
+      # SceneShaderForwardClustered::singleton_mutex inside is_valid()
+      # while waiting for shader pipeline compilation
+      # (wait_for_group_task_completion); the worker threads block on the
+      # SAME mutex in _get_shader_variant, so no thread can ever finish
+      # the work: permanent hang at the Godot splash, ~0% CPU
+      # (reproduced on the runner: main thread stuck in
+      # mesh_generate_pipelines -> version_is_valid ->
+      # wait_for_group_task_completion for 5 min, screenshots identical).
+      # GL Compatibility does not use that shader path and is unaffected
+      # (same issue: "does not occur when using Compatibility").
+      # Windows keeps Forward+ (it works there); only the macOS export
+      # switches rendering method, AFTER verify (verify stays Forward+).
+      - name: Switch macOS export to GL Compatibility renderer
+        run: |
+          grep '^renderer/rendering_method=' project.godot
+          sed -i 's|^renderer/rendering_method="forward_plus"$|renderer/rendering_method="gl_compatibility"|' project.godot
+          grep '^renderer/rendering_method=' project.godot
+          test "$(grep '^renderer/rendering_method=' project.godot)" = 'renderer/rendering_method="gl_compatibility"'
+
       - name: Export macOS (unsigned .app, pck embedded)
         if: always()
         timeout-minutes: 30
@@ -180,6 +201,20 @@ jobs:
           ls -lh campus-vpp-demo.dmg
           hdiutil verify campus-vpp-demo.dmg
 
+      # Tightened 2026-12-08 (Mac freeze): "alive 20 s + splash" no longer
+      # counts as launched — the Forward+ build stayed alive 5 min at the
+      # splash while deadlocked (upstream #102812) and the old check
+      # passed it. The gate is now: the process must stay alive AND do
+      # real work (CPU time grows; the deadlocked build sat at ~0% CPU,
+      # 3.6 s CPU time at 60 s, while a working build burns ~60 s CPU
+      # in its first 60 s). Screenshots at 60/180/300 s are the visual
+      # proof of the main UI (reviewed from the artifact before shipping).
+      # NOTE (measured 2026-12-08, opengl3 diag run 48085471548): under
+      # the Apple Software Renderer the app needs ~240 s to reach the
+      # main UI on the runner, and perf.log gets no fps= lines (a frame
+      # takes minutes in software, so _process barely runs) — so the
+      # wait is 300 s and fps= lines are NOT a gate. Do not shorten
+      # this wait or re-add an fps= requirement without re-measuring.
       - name: Verify dmg launches from a fresh mount
         run: |
           hdiutil attach -nobrowse -readonly campus-vpp-demo.dmg
@@ -187,45 +222,52 @@ jobs:
           BIN="$APP/Contents/MacOS/$(ls "$APP/Contents/MacOS" | head -1)"
           echo "binary: $BIN"
           # Launch exactly as a user would get it: no chmod, no xattr
-          # strip. Default driver first, opengl3 fallback (runner has no
-          # GPU); either counts as "launches" — this step proves the
-          # bundle, not the rendering quality.
+          # strip. The export now defaults to the GL Compatibility
+          # renderer (see the switch step in macos-export), so the
+          # default launch IS the fixed path; no driver fallback here.
           mkdir -p dmg-shots
-          DRIVER=none
-          "$BIN" > /tmp/dmg-launch-default.log 2>&1 &
+          "$BIN" > /tmp/dmg-launch.log 2>&1 &
           PID=$!
-          echo "default driver pid $PID"
-          sleep 20
-          if kill -0 $PID 2>/dev/null; then
-            echo "app running with default driver"
-            DRIVER=default
-          else
-            echo "default driver launch failed, log tail:"
-            tail -40 /tmp/dmg-launch-default.log || true
-            "$BIN" --rendering-driver opengl3 > /tmp/dmg-launch-gl.log 2>&1 &
-            PID=$!
-            echo "opengl3 pid $PID"
-            sleep 20
-            if kill -0 $PID 2>/dev/null; then
-              echo "app running with opengl3"
-              DRIVER=opengl3
-            else
-              echo "opengl3 launch also failed, log tail:"
-              tail -40 /tmp/dmg-launch-gl.log || true
-            fi
-          fi
-          if [ "$DRIVER" != "none" ]; then
-            screencapture -x "$PWD/dmg-shots/00-launch.png" || echo "SCREENCAPTURE FAILED"
-            sleep 5
-            screencapture -x "$PWD/dmg-shots/01-launch-later.png" || echo "SCREENCAPTURE FAILED"
+          echo "pid $PID"
+          cpu_seconds() {
+            ps -o cputime= -p $PID 2>/dev/null | awk -F: '{s=0; for(i=1;i<=NF;i++){s=s*60+$i}; print s}'
+          }
+          sleep 60
+          if ! kill -0 $PID 2>/dev/null; then echo "process exited before 60s"; tail -40 /tmp/dmg-launch.log || true; exit 1; fi
+          screencapture -x "$PWD/dmg-shots/00-launch-60s.png" || echo "SCREENCAPTURE FAILED"
+          CPU60=$(cpu_seconds)
+          echo "cpu_time@60s=${CPU60}s"
+          sleep 120
+          if ! kill -0 $PID 2>/dev/null; then echo "process exited before 180s"; tail -40 /tmp/dmg-launch.log || true; exit 1; fi
+          screencapture -x "$PWD/dmg-shots/01-launch-180s.png" || echo "SCREENCAPTURE FAILED"
+          CPU180=$(cpu_seconds)
+          echo "cpu_time@180s=${CPU180}s"
+          sleep 120
+          ALIVE=0; kill -0 $PID 2>/dev/null && ALIVE=1
+          screencapture -x "$PWD/dmg-shots/02-launch-300s.png" || echo "SCREENCAPTURE FAILED"
+          CPU300=$(cpu_seconds)
+          echo "cpu_time@300s=${CPU300}s alive=$ALIVE"
+          echo "--- launch log tail ---"
+          tail -20 /tmp/dmg-launch.log || true
+          echo "--- perf.log ---"
+          cat ~/Library/Application\ Support/Godot/app_userdata/Campus\ VPP\ Demo/perf.log 2>&1 | tail -5 || echo "no perf.log"
+          echo "driver=default (GL Compatibility)" | tee dmg-shots/driver.txt
+          # Deadlock test: a working build accumulates far more CPU time
+          # than a deadlocked one (deadlock: ~4 s at 60 s; working: ~60 s
+          # at 60 s). Require real work by 300 s AND growth after 180 s.
+          PASS=0
+          if [ "$ALIVE" = "1" ] && [ "${CPU300:-0}" -gt 60 ] && [ "${CPU300:-0}" -gt "${CPU180:-0}" ]; then PASS=1; fi
+          if [ "$PASS" != "1" ]; then
+            echo "process sample for diagnosis:"
+            sample $PID 3 -file dmg-shots/sample-stuck.txt 2>&1 || true
           fi
           kill $PID 2>/dev/null || true
           sleep 2
-          echo "driver=$DRIVER" | tee dmg-shots/driver.txt
+          kill -9 $PID 2>/dev/null || true
           ls -lh dmg-shots/ || true
           hdiutil detach "/Volumes/Campus VPP Demo" || true
-          if [ "$DRIVER" = "none" ]; then
-            echo "ERROR: app did not stay alive from the mounted dmg"
+          if [ "$PASS" != "1" ]; then
+            echo "ERROR: app did not do real work from the mounted dmg within 300s (deadlock?)"
             exit 1
           fi
 

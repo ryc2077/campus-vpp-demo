@@ -2,7 +2,8 @@ extends RefCounted
 ## 画质四档（2026-12-07 性能线新增核显档）：高 / 均衡 / 流畅 / 核显，默认均衡。
 ## 核显档（Intel 核显启动自动进）：实时太阳阴影全关（只用烘焙光照打底）、
 ## MSAA 关、各向异性关、分辨率 0.5、雾关、草密度减半。画面糙一点，但核显
-## 能打开、能操作、能看清楼和路。
+## 能打开、能操作、能看清楼和路。软件渲染器（macOS GL Compatibility 下的
+## Apple Software Renderer）也自动进核显档，原因同上。
 ## 启动按显卡自动选档（Intel 核显→核显；认不出→均衡，绝不默认最高）；
 ## 选择持久化到 user://quality.cfg；?quality=high|balanced|smooth|igpu 可强制。
 ## 注意：均衡档保持 PSSM 4 分割 + 420m（verify phase 0 有锁死的太阳断言，
@@ -33,8 +34,15 @@ static func is_valid_tier(tier: String) -> bool:
 
 static func detect_tier() -> String:
 	# Intel 核显→核显档；认不出（空串/未知）→均衡；独显也默认均衡，绝不默认最高。
+	# 软件渲染器（macOS 上 GL Compatibility 走 Apple Software Renderer，
+	# Apple Silicon 没有硬件 OpenGL 驱动）→核显档：软件光栅化 1300 万面
+	# 极慢，核显档（无实时阴影、0.5 分辨率、草减半）是唯一能操作的档位。
+	# 2026-12-08 Mac 卡死修复线：Godot 4.4 Forward+ 在 macOS 上死锁
+	# （上游 #102812），Mac 版改走 GL Compatibility，必然软件渲染。
 	var adapter := String(RenderingServer.get_video_adapter_name()).to_lower()
 	if adapter.contains("intel"):
+		return "igpu"
+	if adapter.contains("software"):
 		return "igpu"
 	return "balanced"
 
