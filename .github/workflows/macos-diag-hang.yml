@@ -1,0 +1,115 @@
+name: macOS hang diagnosis (one-off)
+
+# One-off diagnostic for the 2026-12-08 Mac freeze: the released .app
+# launches (menu bar shows, Godot splash visible) but never reaches the
+# main UI; Activity Monitor shows "Not Responding" at ~0.9% CPU, i.e.
+# the process is BLOCKED, not busy. This run launches the released dmg
+# exactly as a user gets it and watches it for 5 minutes, sampling the
+# process and screenshotting every 30 s, to find WHERE it is stuck
+# (deadlock vs just slow) before any fix is attempted.
+# Acceptance for the later fix is the main UI visible in a screenshot,
+# not "alive 20 s + splash".
+
+on:
+  workflow_dispatch:
+    inputs:
+      dmg_url:
+        description: "dmg URL to diagnose"
+        required: true
+        default: "https://github.com/ryc2077/campus-vpp-demo/releases/download/v2026.12.07-perf/campus-vpp-demo.dmg"
+      expected_sha:
+        description: "expected SHA-256 (empty to skip check)"
+        required: false
+        default: "7b291fbeae172ec412168cbfa6e02754045fe4b9a2a0460179534ffd5eb11104"
+      wait_seconds:
+        description: "how long to watch the app (seconds)"
+        required: false
+        default: "300"
+
+jobs:
+  diagnose:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - name: Download dmg
+        run: |
+          curl -sL -o campus-vpp-demo.dmg "${{ inputs.dmg_url }}"
+          ls -lh campus-vpp-demo.dmg
+          shasum -a 256 campus-vpp-demo.dmg
+          if [ -n "${{ inputs.expected_sha }}" ]; then
+            echo "${{ inputs.expected_sha }}  campus-vpp-demo.dmg" | shasum -a 256 -c -
+          fi
+
+      - name: Mount dmg and launch as-is
+        run: |
+          mkdir -p diag
+          hdiutil attach -nobrowse -readonly campus-vpp-demo.dmg
+          APP="/Volumes/Campus VPP Demo/campus-vpp-demo.app"
+          BIN="$APP/Contents/MacOS/$(ls "$APP/Contents/MacOS" | head -1)"
+          echo "binary: $BIN"
+          ls -l "$BIN"
+          echo "$BIN" > diag/bin-path.txt
+          # Launch exactly as a user gets it: no chmod, no xattr strip.
+          # --verbose so the engine log shows where startup stops.
+          "$BIN" --verbose > /tmp/launch.log 2>&1 &
+          echo $! > diag/pid.txt
+          echo "launched pid $(cat diag/pid.txt)"
+
+      - name: Watch (sample + screenshot every 30s)
+        run: |
+          PID=$(cat diag/pid.txt)
+          WAIT=${{ inputs.wait_seconds }}
+          ELAPSED=0
+          while [ $ELAPSED -lt $WAIT ]; do
+            if ! kill -0 $PID 2>/dev/null; then
+              echo "process exited at ${ELAPSED}s"
+              echo "exited_at=${ELAPSED}" >> diag/status.txt
+              break
+            fi
+            echo "=== t=${ELAPSED}s ==="
+            ps -o pid,%cpu,%mem,etime,command -p $PID || true
+            sample $PID 3 -file diag/sample-${ELAPSED}s.txt 2>&1 || echo "sample failed at ${ELAPSED}s"
+            screencapture -x diag/shot-${ELAPSED}s.png || echo "screencapture failed at ${ELAPSED}s"
+            cp /tmp/launch.log diag/launch-${ELAPSED}s.log || true
+            if [ "$ELAPSED" = "60" ]; then
+              echo "--- open files at 60s ---"
+              lsof -p $PID > diag/lsof-60s.txt 2>&1 || echo "lsof failed"
+              echo "--- memory at 60s ---"
+              vm_stat > diag/vm_stat-60s.txt 2>&1 || true
+              ps aux | grep -i -E "campus|godot|metal" | grep -v grep > diag/ps-60s.txt 2>&1 || true
+            fi
+            sleep 27
+            ELAPSED=$((ELAPSED + 30))
+          done
+          if kill -0 $PID 2>/dev/null; then
+            echo "still_running_after=${WAIT}" >> diag/status.txt
+            echo "process still alive after ${WAIT}s — killing for log collection"
+            kill $PID || true
+            sleep 3
+            kill -9 $PID 2>/dev/null || true
+          fi
+          wait $PID 2>/dev/null; echo "exit code: $?"
+
+      - name: Collect Godot logs
+        if: always()
+        run: |
+          ls -la ~/Library/Application\ Support/Godot/app_userdata/ 2>&1 || true
+          LOGDIR=~/Library/Application\ Support/Godot/app_userdata/Campus\ VPP\ Demo/logs
+          ls -la "$LOGDIR" 2>&1 || true
+          cp "$LOGDIR/godot.log" diag/godot.log 2>&1 || echo "no godot.log found"
+          cp ~/Library/Application\ Support/Godot/app_userdata/Campus\ VPP\ Demo/perf.log diag/perf.log 2>&1 || echo "no perf.log found"
+          echo "--- launch.log tail ---"
+          tail -80 /tmp/launch.log || true
+          cp /tmp/launch.log diag/launch-final.log || true
+          ls -lh diag/
+
+      - name: Detach dmg
+        if: always()
+        run: hdiutil detach "/Volumes/Campus VPP Demo" || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: macos-hang-diag
+          path: diag/
+          retention-days: 30
