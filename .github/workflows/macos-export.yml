@@ -261,8 +261,13 @@ jobs:
           # Deadlock test: a working build accumulates far more CPU time
           # than a deadlocked one (deadlock: ~4 s at 60 s; working: ~60 s
           # at 60 s). Require real work by 300 s AND growth after 180 s.
+          # NOTE: ps cputime is a float ("292.47"); shell -gt needs
+          # integers, so truncate the decimals first. (2026-12-08: the
+          # first version compared floats with -gt and failed a good
+          # build that had 292 s CPU at 300 s.)
           PASS=0
-          if [ "$ALIVE" = "1" ] && [ "${CPU300:-0}" -gt 60 ] && [ "${CPU300:-0}" -gt "${CPU180:-0}" ]; then PASS=1; fi
+          CPU300I=${CPU300%.*}; CPU180I=${CPU180%.*}
+          if [ "$ALIVE" = "1" ] && [ "${CPU300I:-0}" -gt 60 ] && [ "${CPU300I:-0}" -gt "${CPU180I:-0}" ]; then PASS=1; fi
           if [ "$PASS" != "1" ]; then
             echo "process sample for diagnosis:"
             sample $PID 3 -file dmg-shots/sample-stuck.txt 2>&1 || true
