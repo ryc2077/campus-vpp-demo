@@ -125,7 +125,13 @@ jobs:
       # (same issue: "does not occur when using Compatibility").
       # Windows keeps Forward+ (it works there); only the macOS export
       # switches rendering method, AFTER verify (verify stays Forward+).
+      # (if: always() on the export step below — verify stays red on the
+      # 4 known fix2 FAILs by design, so this step MUST also be
+      # if: always(), or it is skipped and the export silently stays
+      # Forward+. Caught 2026-12-08: first push of this fix exported a
+      # Forward+ .app because the switch step was skipped on red verify.)
       - name: Switch macOS export to GL Compatibility renderer
+        if: always()
         run: |
           grep '^renderer/rendering_method=' project.godot
           sed -i 's|^renderer/rendering_method="forward_plus"$|renderer/rendering_method="gl_compatibility"|' project.godot
