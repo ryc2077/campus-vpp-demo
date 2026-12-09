@@ -135,11 +135,11 @@ jobs:
             'public static class Clicker {',
             '  [DllImport("user32.dll")] public static extern bool SetCursorPos(int X, int Y);',
             '  [DllImport("user32.dll")] public static extern void mouse_event(uint dwFlags, uint dx, uint dy, uint dwData, UIntPtr dwExtraInfo);',
-            '  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);',
             '  public static void Click(int x, int y) {',
             '    SetCursorPos(x, y);',
+            '    System.Threading.Thread.Sleep(300);',
             '    mouse_event(0x02, 0, 0, 0, UIntPtr.Zero);',
-            '    System.Threading.Thread.Sleep(80);',
+            '    System.Threading.Thread.Sleep(150);',
             '    mouse_event(0x04, 0, 0, 0, UIntPtr.Zero);',
             '  }',
             '}'
@@ -169,10 +169,12 @@ jobs:
               $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
               $cx = [int](372 * $b.Width / 1024)
               $cy = [int](688 * $b.Height / 768)
-              $hwnd = $p.MainWindowHandle
-              if ($hwnd -ne [IntPtr]::Zero) { [Clicker]::SetForegroundWindow($hwnd) | Out-Null; Start-Sleep -Seconds 1 }
+              # Click timing matches tools/shot_exe.ps1 (proven in F1 scenes
+              # round): 300ms settle after move, 150ms hold. The 80ms hold
+              # used in round 5 lost the mouse-up at 7.5fps (button got
+              # focus, scene never switched); no SetForegroundWindow.
               [Clicker]::Click($cx, $cy)
-              $line = "clicked scene button 光伏屋顶 at ~185s screen=$($b.Width)x$($b.Height) click=($cx,$cy) hwnd=$hwnd"
+              $line = "clicked scene button 光伏屋顶 at ~185s screen=$($b.Width)x$($b.Height) click=($cx,$cy)"
               Write-Output $line; $line | Out-File -Append diag-out/samples.txt
             }
           }
