@@ -59,7 +59,7 @@ jobs:
           if (-not (Test-Path $exe)) { throw "exe missing" }
           $pckHash = (Get-FileHash $pck -Algorithm SHA256).Hash
           Write-Output "pck sha256: $pckHash"
-          if ($pckHash -ne "4648A43E6C9C974BE8CED36C77865854D9CD47F909E5827A67A7C35E8799D1D4") { throw "pck SHA mismatch" }
+          if ($pckHash -ne "2F756A4C893D66253F50FCF7B6899234BE5E3C2D973D11EEFC5860AD631FC757") { throw "pck SHA mismatch" }
           $exeHash = (Get-FileHash $exe -Algorithm SHA256).Hash
           Write-Output "exe sha256: $exeHash"
           if ($exeHash -ne "A5DEA8DA15B9CD79872CF50CE28143F35A78E664D047519A06047491088356D3") { throw "exe SHA mismatch" }

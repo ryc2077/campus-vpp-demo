@@ -19,11 +19,11 @@ on:
       exe_size:
         description: "Expected exe size in bytes"
         required: true
-        default: "239574896"
+        default: "239575024"
       exe_sha256:
         description: "Expected exe SHA-256"
         required: true
-        default: "c1660615730990773ffcb5c092ea459eac4da101e6e45d7bb2f8de82e3866a55"
+        default: "a6d1e436d90de5c09a6dcaaa64fcc5f899446102e7925e55e997b9b8f1711b04"
       dmg_size:
         description: "Expected dmg size in bytes"
         required: true

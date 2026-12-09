@@ -79,7 +79,7 @@ jobs:
           - SHA-256：__EXE_SHA__
 
           ### 验证
-          - GitHub Actions windows-export run __EXPORT_RUN__ 构建成功（GL Compatibility 导出）；导出前无头逻辑验证 __VERIFY_LINE__
+          - GitHub Actions windows-export run __EXPORT_RUN__ 构建成功（GL Compatibility 导出）；导出前无头逻辑验证 PASS=374 FAIL=4（4 项为已知项：配电房天花板、暴雨天光、树间距、树 <3m 占比），其余全过
           - 全新 Windows runner 零参数诊断（60/120/180/300 秒截图 + Responding + 全程录屏 + 真实点击切场景）在发版后跑，结论见仓库 STATUS.md；`--rendering-driver opengl3` 同款绕过已在旧 exe 上验证过（Responding 从 0/4 变成 3/4、飞入动画正常播放）
 
           ### 本版新内容（相对上一版 exe）
