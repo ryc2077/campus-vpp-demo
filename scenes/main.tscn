@@ -405,7 +405,7 @@ custom_minimum_size = Vector2(0, 44)
 text = "收起图表"
 
 [node name="SPChart" type="Control" parent="UI/ScenePanel/SPScroll/VBox"]
-custom_minimum_size = Vector2(380, 240)
+custom_minimum_size = Vector2(360, 240)
 size_flags_vertical = 3
 script = ExtResource("8")
 

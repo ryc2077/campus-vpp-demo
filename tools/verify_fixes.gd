@@ -600,9 +600,12 @@ func _process(_delta: float) -> bool:
 			_chk("总览：宿舍标签屏内可见（单栋，A/B 已合并）", _label_onscreen_visible(_labels_ov, "宿舍") and _dorm_sp.y >= 90.0 and _dorm_sp.y <= 642.0, "dorm=" + str(_dorm_sp))
 			# v6h：旧一号/二号/三号教学楼已不存在，五翼为好学/立德/明德/启方/
 			# 励学（campus.json，皆 88×17 h14）。v6h 总览探针（GLB 模式）：
-			# 好学/立德/启方屏内可见；明德/励学 prio 7 最低，九档全撞相邻字盒
-			# 而隐藏（occ=false，非遮挡）。旧 F3/一号锚点修补检查改为：可见三翼
-			# 结构性断言（屏内可见、不进顶栏/场景栏 90≤y≤642）+ 明德/励学藏掉。
+			# 好学/立德/启方屏内可见；明德 prio 7 最低，九档全撞相邻字盒
+			# 而隐藏（occ=false，非遮挡）。励学 2026-12-10 起可见：充电区
+			# 标签由“充电区 · V2G”改短为“充电区”后，励学九档有一档不再
+			# 撞相邻字盒（两两无重叠检查仍过，不是误显示）。旧 F3/一号锚点
+			# 修补检查改为：可见三翼结构性断言（屏内可见、不进顶栏/场景栏
+			# 90≤y≤642）+ 明德藏掉、励学可见。
 			# 像素带待新截图后收紧。
 			var _wings_ok := true
 			var _wings_detail := ""
@@ -616,7 +619,7 @@ func _process(_delta: float) -> bool:
 					_wings_ok = false
 				_wings_detail += _wn + "=" + str(_w_sp) + " "
 			_chk("总览：好学/立德/启方三翼标签屏内可见", _wings_ok, _wings_detail)
-			_chk("总览：明德/励学标签藏掉（prio 7，九档全撞相邻字盒而隐藏）", not _label_visible(_labels_ov, "明德") and not _label_visible(_labels_ov, "励学"), "mingde=" + str(_label_visible(_labels_ov, "明德")) + " lixue=" + str(_label_visible(_labels_ov, "励学")))
+			_chk("总览：明德标签藏掉、励学可见（励学九档已有一档不撞，见上注）", not _label_visible(_labels_ov, "明德") and _label_visible(_labels_ov, "励学"), "mingde=" + str(_label_visible(_labels_ov, "明德")) + " lixue=" + str(_label_visible(_labels_ov, "励学")))
 			# 好学与屋顶光伏锚点几乎重合（(-14,16,-85.5) vs (-14,16.5,-85.5)，
 			# 去重叠须把两者推开：v6h 只断言两盒不重叠（不写死谁上谁下、不断言
 			# 旧 20px 纵向净空方向），像素带待新截图后收紧。
@@ -736,7 +739,7 @@ func _process(_delta: float) -> bool:
 			# 好学 occ=true 被遮挡而隐藏；配电房 / 配电变压器 / 储能 SOC 整条在
 			# 面板后（overlap 1.0/0.97/1.0）；创造力中心锚点 (966.9,120.8) 在面板内，
 			# 9 档全撞而隐藏；修后五者都应隐藏。明德是充电区机位下五翼唯一可见
-			# 的标签，充电区 · V2G 仍在面板外可见。
+			# 的标签，充电区仍在面板外可见。
 			var _labels_ch = _main.get_node("Labels")
 			_labels_ch.call("_update")
 			var _panel_ch: Array = _labels_panel_detail(_labels_ch)
@@ -747,7 +750,7 @@ func _process(_delta: float) -> bool:
 			_chk("04-charge：配电变压器标签藏掉（整条在面板后）", not _label_visible(_labels_ch, "配电变压器"), "visible=" + str(_label_visible(_labels_ch, "配电变压器")))
 			_chk("04-charge：储能 SOC 标签藏掉（整条在面板后）", not _soc_visible(_labels_ch), "visible=" + str(_soc_visible(_labels_ch)))
 			_chk("04-charge：创造力中心标签藏掉（面板加宽后字盒右缘 880 跨进面板左缘 868，9 档全撞）", not _label_visible(_labels_ch, "创造力中心"), "visible=" + str(_label_visible(_labels_ch, "创造力中心")))
-			_chk("04-charge：充电区 · V2G 仍屏内可见（在面板外，未被误藏）", _label_onscreen_visible(_labels_ch, "充电区 · V2G"), "visible=" + str(_label_visible(_labels_ch, "充电区 · V2G")))
+			_chk("04-charge：充电区仍屏内可见（在面板外，未被误藏）", _label_onscreen_visible(_labels_ch, "充电区"), "visible=" + str(_label_visible(_labels_ch, "充电区")))
 			var _band_ch: Array = _labels_band_detail(_labels_ch)
 			_chk("04-charge：屏内标签渲染中心都不进顶栏/场景栏（90≤y≤642）", bool(_band_ch[0]), String(_band_ch[1]))
 			# ---- 04-charge ABC 打开放到新 phase 再量：ABC 打开会把场景面板顶到 y452，
@@ -762,7 +765,7 @@ func _process(_delta: float) -> bool:
 			# 同一模式作碰撞区。v6h 充电区 ABC 打开态屏内可见 3 条（南门/操场 · 田径场/
 			# 明德），其中明德走 +22 档下移（y145.6→167.6）避开 ABC 矩形；好学仍被
 			# 遮挡而隐藏，创造力中心/配电房/配电变压器/储能 SOC 在 ABC 矩形里藏掉，
-			# 充电区 · V2G 字盒 567–713 跨进 ABC 左缘 588 也藏掉。场景面板（已下移）
+			# 充电区字盒改短后仍跨进 ABC 左缘 588 也藏掉。场景面板（已下移）
 			# 也仍无相交。
 			# v6h 换模型修复轮（充电区机位 dist 30→15、相机 (59.4,7.6,101.1)→
 			# (51.6,5.3,88.4)，出南侧林带）：操场 · 田径场改藏——新机位下相机到
@@ -783,7 +786,7 @@ func _process(_delta: float) -> bool:
 			_chk("04-charge ABC 打开：配电变压器标签藏掉（在 ABC 矩形里）", not _label_visible(_labels_ab, "配电变压器"), "visible=" + str(_label_visible(_labels_ab, "配电变压器")))
 			_chk("04-charge ABC 打开：储能 SOC 标签藏掉（在 ABC 矩形里）", not _soc_visible(_labels_ab), "visible=" + str(_soc_visible(_labels_ab)))
 			_chk("04-charge ABC 打开：操场 · 田径场藏掉（新机位下被明德西端遮挡，occ=true，见上注）", not _label_visible(_labels_ab, "操场 · 田径场"), "visible=" + str(_label_visible(_labels_ab, "操场 · 田径场")))
-			_chk("04-charge ABC 打开：充电区 · V2G 标签藏掉（在 ABC 矩形里，ABC 加宽后左缘 588）", not _label_visible(_labels_ab, "充电区 · V2G"), "visible=" + str(_label_visible(_labels_ab, "充电区 · V2G")))
+			_chk("04-charge ABC 打开：充电区标签藏掉（在 ABC 矩形里，ABC 加宽后左缘 588）", not _label_visible(_labels_ab, "充电区"), "visible=" + str(_label_visible(_labels_ab, "充电区")))
 			var _band_ab: Array = _labels_band_detail(_labels_ab)
 			_chk("04-charge ABC 打开：屏内标签渲染中心都不进顶栏/场景栏（90≤y≤642）", bool(_band_ab[0]), String(_band_ab[1]))
 			# ---- 16 双开溢出修补：场景面板内容包进 SPScroll（滚动方案）----
@@ -885,7 +888,7 @@ func _process(_delta: float) -> bool:
 			# 档撞 SOC 字盒、+66/+88 档撞配电变压器字盒，9 档全撞而隐藏），
 			# 储能 SOC 与配电变压器各走 +88 档逃到 ABC 底边之下（SOC y425→469、
 			# 配电变压器 y432.9→520.9，字盒顶均 ≥ ABC 底 440），ABC 打开态屏内
-			# 可见 6 条（SOC/充电区 · V2G/南门/操场 · 田径场/艺体馆/配电变压器）。
+			# 可见 6 条（SOC/充电区/南门/操场 · 田径场/艺体馆/配电变压器）。
 			var _labels_ov2 = _main.get_node("Labels")
 			_labels_ov2.call("_update")
 			var _abc_ov: Array = _labels_abc_detail(_labels_ov2)
@@ -907,7 +910,8 @@ func _process(_delta: float) -> bool:
 			_chk("总览 ABC 打开：宿舍标签藏掉（逃逸档与 SOC/配电变压器字盒相撞，9 档全撞）", not _label_visible(_labels_ov2, "宿舍"), "visible=" + str(_label_visible(_labels_ov2, "宿舍")))
 			var _band_ov2: Array = _labels_band_detail(_labels_ov2)
 			_chk("总览 ABC 打开：屏内标签渲染中心都不进顶栏/场景栏（90≤y≤642）", bool(_band_ov2[0]), String(_band_ov2[1]))
-			# 关闭 ABC：总览应恢复 18 条（v6h 总览基线；关上面板不误藏的回归对照）。
+			# 关闭 ABC：总览应恢复 19 条（v6h 总览基线 18 条 + 励学现可见，见总览
+			# 明德/励学注；关上面板不误藏的回归对照）。
 			(_main.get_node("UI/ABCPanel") as Control).visible = false
 			_main.get_node("UI").call("layout_panels")
 			_labels_ov2.call("_update")
@@ -919,7 +923,7 @@ func _process(_delta: float) -> bool:
 				var _sp4: Vector2 = (_labels_ov2.camera as Camera3D).unproject_position(_l4.position)
 				if _sp4.x >= 0.0 and _sp4.x <= 1280.0 and _sp4.y >= 0.0 and _sp4.y <= 720.0:
 					_n_back += 1
-			_chk("总览 ABC 关闭后：屏内可见恢复 18 条（v6h 总览基线）", _n_back == 18, "onscreen=" + str(_n_back))
+			_chk("总览 ABC 关闭后：屏内可见恢复 19 条（v6h 总览基线 18 + 励学）", _n_back == 19, "onscreen=" + str(_n_back))
 			# 动效闪现放到新 phase 再量：进储能场景、等 4 帧让面板排版定型。
 			_main.call("_restore_scene_state")
 			(_main.get_node("UI/ABCPanel") as Control).visible = false
@@ -2039,15 +2043,15 @@ func _process(_delta: float) -> bool:
 		var study_cost := cells[16] as Label
 		var study_co2 := cells[17] as Label
 		var study_peak := cells[18] as Label
-		_chk("对照表外购模糊到十位（2,870 / 2,780）", base_grid.text == "2,870" and study_grid.text == "2,780", base_grid.text + " / " + study_grid.text)
-		_chk("对照表电费模糊到十位（1,330 / 1,280）", base_cost.text == "1,330" and study_cost.text == "1,280", base_cost.text + " / " + study_cost.text)
-		_chk("对照表碳模糊到十位（1,670 / 1,620）", base_co2.text == "1,670" and study_co2.text == "1,620", base_co2.text + " / " + study_co2.text)
-		_chk("对照表峰值模糊到十位（340 / 280）", base_peak.text == "340" and study_peak.text == "280", base_peak.text + " / " + study_peak.text)
+		_chk("对照表外购模糊到十位（2,480 / 2,390）", base_grid.text == "2,480" and study_grid.text == "2,390", base_grid.text + " / " + study_grid.text)
+		_chk("对照表电费模糊到十位（1,120 / 1,070）", base_cost.text == "1,120" and study_cost.text == "1,070", base_cost.text + " / " + study_cost.text)
+		_chk("对照表碳模糊到十位（1,440 / 1,390）", base_co2.text == "1,440" and study_co2.text == "1,390", base_co2.text + " / " + study_co2.text)
+		_chk("对照表峰值模糊到十位（330 / 270）", base_peak.text == "330" and study_peak.text == "270", base_peak.text + " / " + study_peak.text)
 		_chk("注释模糊到十位（90 kWh / 50 元 / 12.8 吨）", abc_note.text.find("90 kWh") >= 0 and abc_note.text.find("50 元") >= 0 and abc_note.text.find("12.8 吨") >= 0, abc_note.text)
 		_chk("注释无精确旧数（51.14 / 1618.92）", abc_note.text.find("51.14") < 0 and abc_note.text.find("1618.92") < 0, abc_note.text)
-		# ---- strategies.json 数字口径（1129 第三轮包）----
-		_chk("本研究碳排 1618.93（1129 包，旧 1618.92）", absf(float(_main.strat_data["strategies"]["study"]["co2_kg_day"]) - 1618.93) < 0.001, str(_main.strat_data["strategies"]["study"]["co2_kg_day"]))
-		_chk("日减碳 -51.13（1129 包，旧 -51.14）", absf(float(_main.strat_data["delta_vs_base"]["co2_kg_day"]) + 51.13) < 0.001, str(_main.strat_data["delta_vs_base"]["co2_kg_day"]))
+		# ---- strategies.json 数字口径（F 套，2026-12-09 新 PDF）----
+		_chk("本研究碳排 1392.22（F 套）", absf(float(_main.strat_data["strategies"]["study"]["co2_kg_day"]) - 1392.22) < 0.001, str(_main.strat_data["strategies"]["study"]["co2_kg_day"]))
+		_chk("日减碳 -51.16（F 套）", absf(float(_main.strat_data["delta_vs_base"]["co2_kg_day"]) + 51.16) < 0.001, str(_main.strat_data["delta_vs_base"]["co2_kg_day"]))
 		_chk("年减碳 12.8 吨（1129 包，旧 13 吨）", absf(float(_main.strat_data["annual"]["save_co2_t"]) - 12.8) < 0.01, str(_main.strat_data["annual"]["save_co2_t"]))
 	# ---- 图表舒适带绿（源码级：只查“24–28℃ 舒适带”那行文字色；SOC 线/图例色块用 #059669 是合法的，
 	#      它们不是文字，B 报告也认可“色块 + 深色字”模式） ----

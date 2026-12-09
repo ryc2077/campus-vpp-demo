@@ -92,7 +92,10 @@ func _apply_chart_size() -> void:
 	else:
 		offset_left = -412.0
 		custom_minimum_size = Vector2(370, 0)
-		chart.custom_minimum_size = Vector2(380, 240)
+		# 图表宽 360（不是 380）：面板布局宽 400，内容最小宽 = 图表宽 + 约 28px
+		# 面板 chrome（边距+滚动条）；380 会把内容最小宽撑到 408、面板被迫
+		# 408 宽（verify run 48352566854 的“16 双开”即此因）。高仍 240。
+		chart.custom_minimum_size = Vector2(360, 240)
 	chart.visible = not _chart_collapsed and not _minimized
 
 func set_chart_large(large: bool) -> void:

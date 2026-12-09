@@ -847,9 +847,18 @@ func _process(delta: float) -> void:
 	# limits 绝不能是未 armed 状态（未 armed 时相机无盒钳制，拖动会穿墙/
 	# 穿天花板）。飞行中与待入场时不碰（那时本就应是未 armed）；退出时
 	# active_scene 已清成 ""，也不会误触。
+	# 冻结帧除外（2026-12-10 修）：_enter_frozen 也置 active_scene="classroom"、
+	# _pending_entry=""、不飞行，但相机是总览→楼前飞行中段的定格姿态、
+	# target 在教室 target_box 之外；此时 arm 会把 dist 钳到 8、冻结帧全毁
+	# （verify run 48352566854 的冻结帧 dist=8.0 即此因）。只当 target 已在
+	# 该场景 target_box 内（真正落位）才 arm。
 	if (active_scene == "classroom" or active_scene == "dist") and _pending_entry == "" and not rig.is_flying() and not rig.is_limits_armed():
-		rig.set_limits(scenes_data["scenes"][active_scene]["limits"])
-		rig.arm_limits(true)
+		var _lim: Dictionary = scenes_data["scenes"][active_scene]["limits"]
+		var _tb: Array = _lim["target_box"]
+		var _tgt: Vector3 = rig.target
+		if _tgt.x >= float(_tb[0][0]) and _tgt.x <= float(_tb[1][0]) and _tgt.y >= float(_tb[0][1]) and _tgt.y <= float(_tb[1][1]) and _tgt.z >= float(_tb[0][2]) and _tgt.z <= float(_tb[1][2]):
+			rig.set_limits(_lim)
+			rig.arm_limits(true)
 	if _pending_exit and not rig.is_flying():
 		_pending_exit = false
 		rig.fly_to(scenes_data["overview"]["cam"], 500)
