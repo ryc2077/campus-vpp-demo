@@ -116,13 +116,13 @@ jobs:
           if ("${{ inputs.extra_args }}" -ne "") { $extra = "${{ inputs.extra_args }}" -split " " }
           Write-Output "Launching $exe $($extra -join ' ')"
           $proc = Start-Process -FilePath $exe -ArgumentList $extra -PassThru
-          $pid = $proc.Id
-          "pid=$pid" | Out-File -Append diag-out/samples.txt
+          $exePid = $proc.Id
+          "exe_pid=$exePid" | Out-File -Append diag-out/samples.txt
           $logPath = "$env:APPDATA\Godot\app_userdata\Campus VPP Demo\logs\godot.log"
           $prev = 0
           foreach ($t in @(60, 120, 180, 300)) {
             Start-Sleep -Seconds ($t - $prev); $prev = $t
-            $p = Get-Process -Id $pid -ErrorAction SilentlyContinue
+            $p = Get-Process -Id $exePid -ErrorAction SilentlyContinue
             if (-not $p) {
               $line = "t=${t}s EXITED (process gone)"
               Write-Output $line; $line | Out-File -Append diag-out/samples.txt
@@ -140,8 +140,8 @@ jobs:
               "--- godot.log NOT FOUND @ ${t}s (expected $logPath) ---" | Out-File -Append diag-out/samples.txt
             }
           }
-          Write-Output "Stopping exe PID $pid"
-          Stop-Process -Id $pid -Force -ErrorAction SilentlyContinue
+          Write-Output "Stopping exe PID $exePid"
+          Stop-Process -Id $exePid -Force -ErrorAction SilentlyContinue
           Start-Sleep -Seconds 3
           # --- stop recording gracefully ('q' on stdin so ffmpeg writes a valid mp4 trailer) ---
           if ($rec -and -not $rec.HasExited) {
@@ -157,7 +157,7 @@ jobs:
             Write-Output "WARN: no recording.mp4"
             "recording.mp4 MISSING" | Out-File -Append diag-out/samples.txt
           }
-          $p = Get-Process -Id $pid -ErrorAction SilentlyContinue
+          $p = Get-Process -Id $exePid -ErrorAction SilentlyContinue
           "final: process_gone=$(-not $p)" | Out-File -Append diag-out/samples.txt
           if (Test-Path $logPath) {
             Copy-Item $logPath diag-out/godot.log
