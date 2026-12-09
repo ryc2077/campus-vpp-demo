@@ -1,8 +1,9 @@
 name: Installer test
 
 # Run the published installer for real on a Windows runner:
-# clean install dir -> run installer (downloads .pck, extracts engine,
-# launches game) -> verify files + SHA-256 -> screenshot the game ->
+# clean install dir -> plant a dirty breakpoint file (stale partial, no
+# sidecar) -> run installer (must discard it, download fresh, verify SHA) ->
+# verify files + SHA-256 -> screenshot the game ->
 # run installer a second time -> verify it skips the download.
 
 on:
@@ -39,6 +40,14 @@ jobs:
           Remove-Item "$env:LOCALAPPDATA\CampusVPPDemo" -Recurse -Force -ErrorAction SilentlyContinue
           Write-Output "install dir cleaned"
 
+      - name: Plant a dirty breakpoint file (stale partial, no sidecar)
+        shell: pwsh
+        run: |
+          $dir = "$env:LOCALAPPDATA\CampusVPPDemo"
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          fsutil file createnew "$dir\campus-vpp-demo.pck.tmp" 104857600 | Out-Null
+          Write-Output "dirty breakpoint planted: 100MB of zeros as campus-vpp-demo.pck.tmp, no .meta sidecar (simulates an old installer's leftover partial)"
+
       - name: Run installer (first run, downloads .pck)
         shell: pwsh
         timeout-minutes: 20
@@ -47,12 +56,16 @@ jobs:
           Write-Output "installer exit code: $LASTEXITCODE"
           if ($LASTEXITCODE -ne 0) { throw "installer failed with exit $LASTEXITCODE" }
           Get-Content installer-run1.log
+          $log1 = Get-Content installer-run1.log -Raw
+          if ($log1 -notmatch "断点文件与服务器不一致") { throw "dirty breakpoint was NOT discarded (stale partial resumed?)" }
+          if ($log1 -notmatch "资源包校验通过") { throw "first run did not verify the pck" }
 
       - name: Verify installed files
         shell: pwsh
         run: |
           $dir = "$env:LOCALAPPDATA\CampusVPPDemo"
           Get-ChildItem $dir | Select-Object Name, Length
+          if (Test-Path (Join-Path $dir "campus-vpp-demo.pck.meta")) { throw "stale sidecar left behind" }
           $pck = Join-Path $dir "campus-vpp-demo.pck"
           $exe = Join-Path $dir "campus-vpp-demo.exe"
           if (-not (Test-Path $pck)) { throw "pck missing" }
