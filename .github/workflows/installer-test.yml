@@ -70,6 +70,9 @@ jobs:
           $exe = Join-Path $dir "campus-vpp-demo.exe"
           if (-not (Test-Path $pck)) { throw "pck missing" }
           if (-not (Test-Path $exe)) { throw "exe missing" }
+          $pckItem = Get-Item $pck
+          Write-Output "pck size: $($pckItem.Length) (expected 142086736)"
+          Write-Output "pck last write (UTC): $($pckItem.LastWriteTimeUtc.ToString('o'))"
           $pckHash = (Get-FileHash $pck -Algorithm SHA256).Hash
           Write-Output "pck sha256: $pckHash"
           if ($pckHash -ne "C9CE4E6CE4045B8A2CE74A05EEF5C06075E580FBE7F449D57D193C1B342BD16") { throw "pck SHA mismatch" }
