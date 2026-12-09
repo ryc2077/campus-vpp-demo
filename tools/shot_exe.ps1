@@ -106,6 +106,13 @@ if ($Clicks -ne "") {
       Start-Sleep -Milliseconds 150
       [NativeMouse]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
     }
+    # Release insurance (shots6): the Runner sometimes drops a mouse-up, so
+    # a Button stays pressed (blue, stuck) and its `pressed` signal never
+    # fires — shots6 lost both 放大图表 and 暴雨 this way. A spare LEFTUP
+    # over the same button completes the click if its release was lost, and
+    # is a no-op if the release already landed (nothing is pressed then).
+    Start-Sleep -Milliseconds 200
+    [NativeMouse]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
     Start-Sleep -Seconds $AfterClickSeconds
     $p = Get-Process -Id $proc.Id -ErrorAction SilentlyContinue
     if (-not $p -or $p.HasExited) { Write-Output "WARN: exe exited after click $name"; break }
