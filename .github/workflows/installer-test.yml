@@ -78,11 +78,11 @@ jobs:
             "pck last write (UTC): $($pckItem.LastWriteTimeUtc.ToString('o'))"
             "pck sha256 (1st): $pckHash"
             "pck sha256 (2nd): $pckHash2"
-            "expected: C9CE4E6CE4045B8A2CE74A05EEF5C06075E580FBE7F449D57D193C1B342BD16"
+            "expected: C9CE4E6CE4045B8A2CE74A05EEEF5C06075E580FBE7F449D57D193C1B342BD16"
           )
           $diag | Out-File -FilePath verify-diag.txt -Encoding utf8
           $diag | ForEach-Object { Write-Output $_ }
-          if ($pckHash -ne "C9CE4E6CE4045B8A2CE74A05EEF5C06075E580FBE7F449D57D193C1B342BD16") { throw "pck SHA mismatch" }
+          if ($pckHash -ne "C9CE4E6CE4045B8A2CE74A05EEEF5C06075E580FBE7F449D57D193C1B342BD16") { throw "pck SHA mismatch" }
           $exeHash = (Get-FileHash $exe -Algorithm SHA256).Hash
           Write-Output "exe sha256: $exeHash"
           if ($exeHash -ne "A5DEA8DA15B9CD79872CF50CE28143F35A78E664D047519A06047491088356D3") { throw "exe SHA mismatch" }
