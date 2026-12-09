@@ -27,6 +27,10 @@ on:
         description: "Window resolution passed as --resolution (empty = no flag, fullscreen like double-click)"
         required: false
         default: "1024x720"
+      after_click_seconds:
+        description: "Seconds to wait after each click before the screenshot (runner input is laggy; 12s proved too short for weather buttons)"
+        required: false
+        default: "12"
 
 jobs:
   exe-screenshots:
@@ -51,7 +55,7 @@ jobs:
 
       - name: Launch exe and take screenshots
         shell: pwsh
-        run: .\tools\shot_exe.ps1 -ExePath "$PWD\exe-pkg\campus-vpp-demo.exe" -OutDir "$PWD\shots" -Clicks "${{ inputs.clicks }}" -ShotNames "${{ inputs.shot_names }}" -ExtraArgs "${{ inputs.extra_args }}" -Resolution "${{ inputs.resolution }}"
+        run: .\tools\shot_exe.ps1 -ExePath "$PWD\exe-pkg\campus-vpp-demo.exe" -OutDir "$PWD\shots" -Clicks "${{ inputs.clicks }}" -ShotNames "${{ inputs.shot_names }}" -ExtraArgs "${{ inputs.extra_args }}" -Resolution "${{ inputs.resolution }}" -AfterClickSeconds ${{ inputs.after_click_seconds }}
 
       - name: Upload screenshots
         uses: actions/upload-artifact@v4
