@@ -20,7 +20,7 @@ on:
       run_id:
         description: "windows-export run id to take the exe from"
         required: true
-        default: "48376036934"
+        default: "48398890886"
       artifact:
         description: "Artifact name in that run"
         required: true
@@ -28,11 +28,11 @@ on:
       pck_size:
         description: "Expected .pck size in bytes"
         required: true
-        default: "142086656"
+        default: "142086736"
       pck_sha256:
         description: "Expected .pck SHA-256"
         required: true
-        default: "f4a797c8a4e9dc6d0b53780a120e494535e0f93f7c5bb736b97151d50a51368b"
+        default: "c9ce4e6ce4045b8a2ce74a05eeef5c06075e580fbe7f449d57d193c1b342bd16"
 
 jobs:
   upload-pck:
@@ -57,7 +57,7 @@ jobs:
           test -f exe-pkg/campus-vpp-demo.exe
           EXE_SIZE=$(stat -c%s exe-pkg/campus-vpp-demo.exe)
           echo "exe size: $EXE_SIZE"
-          test "$EXE_SIZE" = "239583232"
+          test "$EXE_SIZE" = "239583312"
           # template = first 97,496,576 bytes (190423 x 512); the rest is the .pck
           dd if=exe-pkg/campus-vpp-demo.exe of=campus-vpp-demo.pck bs=512 skip=190423 status=none
           # .pck must start with the Godot 4 pack magic "GDPC"
