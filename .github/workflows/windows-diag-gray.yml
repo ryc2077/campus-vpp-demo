@@ -1,0 +1,142 @@
+name: Windows gray-screen diagnosis (one-off)
+
+# One-off diagnosis for the Windows gray-screen / not-responding report
+# (2026-12-09): on a FRESH windows-latest runner, download the RELEASED
+# exe, launch it with NO arguments (like double-clicking), and sample it
+# at 60/120/180/300 s: full-screen screenshot + Responding + CPU time +
+# thread count + main-window title + Godot log tail at EVERY point.
+# Screenshots are eyeballed from the artifacts — brightness numbers are
+# NOT a verdict (a gray screen reads ~112, same as a real UI).
+# Round 2 (same exe, --rendering-driver opengl3) is run by dispatching
+# again with inputs.extra_args set; it decides whether the fix is
+# "Windows also moves to GL Compatibility" like Mac did.
+# Sampling/upload steps use if: always() (verify-style steps go red
+# often and would otherwise skip them).
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to test"
+        required: true
+        default: "v2026.12.07-perf"
+      exe_size:
+        description: "Expected exe size in bytes"
+        required: true
+        default: "239574896"
+      exe_sha256:
+        description: "Expected exe SHA-256"
+        required: true
+        default: "c1660615730990773ffcb5c092ea459eac4da101e6e45d7bb2f8de82e3866a55"
+      extra_args:
+        description: "Extra args for the exe (empty = double-click, no args; round 2: --rendering-driver opengl3)"
+        required: false
+        default: ""
+
+jobs:
+  diag-windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download released exe and verify
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release download "${{ inputs.tag }}" --repo ryc2077/campus-vpp-demo --pattern campus-vpp-demo.exe --dir rel-pkg
+          Get-ChildItem rel-pkg
+          $size = (Get-Item rel-pkg\campus-vpp-demo.exe).Length
+          if ($size -ne ${{ inputs.exe_size }}) { throw "exe size $size != ${{ inputs.exe_size }}" }
+          $sha = (Get-FileHash rel-pkg\campus-vpp-demo.exe -Algorithm SHA256).Hash.ToLower()
+          if ($sha -ne "${{ inputs.exe_sha256 }}") { throw "exe sha $sha != ${{ inputs.exe_sha256 }}" }
+          Write-Output "exe verified: size=$size sha=$sha"
+
+      - name: Launch and sample at 60/120/180/300s
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms
+          Add-Type -AssemblyName System.Drawing
+          function Save-Shot([string]$Path) {
+            $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap($bounds.Width, $bounds.Height)
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $g.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
+            $g.Dispose()
+            $bmp.Save($Path, [System.Drawing.Imaging.ImageFormat]::Png)
+            $sum = 0; $n = 0
+            for ($x = 0; $x -lt $bounds.Width; $x += 64) {
+              for ($y = 0; $y -lt $bounds.Height; $y += 64) {
+                $c = $bmp.GetPixel($x, $y); $sum += ($c.R + $c.G + $c.B) / 3; $n++
+              }
+            }
+            $mean = [math]::Round($sum / $n, 1)
+            $size = (Get-Item $Path).Length
+            Write-Output "SHOT $Path size=$size mean_brightness=$mean screen=$($bounds.Width)x$($bounds.Height)"
+            $bmp.Dispose()
+          }
+          New-Item -ItemType Directory -Force -Path diag-out/shots | Out-Null
+          $exe = "$PWD\rel-pkg\campus-vpp-demo.exe"
+          $extra = @()
+          if ("${{ inputs.extra_args }}" -ne "") { $extra = "${{ inputs.extra_args }}" -split " " }
+          Write-Output "Launching $exe $($extra -join ' ')"
+          $proc = Start-Process -FilePath $exe -ArgumentList $extra -PassThru
+          $pid = $proc.Id
+          "diag started $(Get-Date -Format o) pid=$pid extra_args='${{ inputs.extra_args }}'" | Out-File diag-out/samples.txt
+          $logPath = "$env:APPDATA\Godot\app_userdata\Campus VPP Demo\logs\godot.log"
+          $prev = 0
+          foreach ($t in @(60, 120, 180, 300)) {
+            Start-Sleep -Seconds ($t - $prev); $prev = $t
+            $p = Get-Process -Id $pid -ErrorAction SilentlyContinue
+            if (-not $p) {
+              $line = "t=${t}s EXITED (process gone)"
+              Write-Output $line; $line | Out-File -Append diag-out/samples.txt
+              Save-Shot "diag-out/shots/${t}s.png"
+              break
+            }
+            $p.Refresh()
+            $line = "t=${t}s alive=true responding=$($p.Responding) cpu_total_s=$($p.CPU) threads=$($p.Threads.Count) title='$($p.MainWindowTitle)'"
+            Write-Output $line; $line | Out-File -Append diag-out/samples.txt
+            Save-Shot "diag-out/shots/${t}s.png"
+            if (Test-Path $logPath) {
+              "--- godot.log tail @ ${t}s ($logPath) ---" | Out-File -Append diag-out/samples.txt
+              Get-Content $logPath -Tail 25 | Out-File -Append diag-out/samples.txt
+            } else {
+              "--- godot.log NOT FOUND @ ${t}s (expected $logPath) ---" | Out-File -Append diag-out/samples.txt
+            }
+          }
+          Write-Output "Stopping exe PID $pid"
+          Stop-Process -Id $pid -Force -ErrorAction SilentlyContinue
+          Start-Sleep -Seconds 3
+          $p = Get-Process -Id $pid -ErrorAction SilentlyContinue
+          "final: process_gone=$(-not $p)" | Out-File -Append diag-out/samples.txt
+          if (Test-Path $logPath) {
+            Copy-Item $logPath diag-out/godot.log
+            Write-Output "godot.log copied, lines=$((Get-Content $logPath).Count)"
+          } else {
+            Write-Output "godot.log not found at $logPath; searching..."
+            $found = Get-ChildItem -Path $env:APPDATA, $env:LOCALAPPDATA -Recurse -Filter godot.log -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($found) { Copy-Item $found.FullName diag-out/godot.log; Write-Output "found godot.log at $($found.FullName)" }
+            else { Write-Output "no godot.log anywhere under APPDATA/LOCALAPPDATA" }
+          }
+          $perf = Get-ChildItem -Recurse -Filter perf.log -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($perf) { Copy-Item $perf.FullName diag-out/perf.log; Write-Output "perf.log copied from $($perf.FullName)"; Get-Content $perf.FullName -Tail 10 }
+          else { Write-Output "no perf.log found" }
+          Get-ChildItem diag-out -Recurse | Select-Object FullName, Length
+
+      - name: Show samples
+        shell: pwsh
+        if: always()
+        run: |
+          if (Test-Path diag-out/samples.txt) { Get-Content diag-out/samples.txt } else { Write-Output "no samples.txt" }
+
+      - name: Upload diagnosis bundle
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-diag-gray
+          path: diag-out/
+          if-no-files-found: error
