@@ -308,7 +308,7 @@ text = "教室舒适度"
 unique_name_in_owner = true
 custom_minimum_size = Vector2(96, 44)
 toggle_mode = true
-text = "充电区 V2G"
+text = "充电区"
 
 [node name="BtnDist" type="Button" parent="UI/SceneBar/HBox"]
 unique_name_in_owner = true
@@ -387,13 +387,30 @@ text = "收起详情"
 [node name="SPExtra" type="HBoxContainer" parent="UI/ScenePanel/SPScroll/VBox"]
 theme_override_constants/separation = 8
 
-[node name="SPLive" type="VBoxContainer" parent="UI/ScenePanel/SPScroll/VBox"]
-theme_override_constants/separation = 4
+[node name="SPChartBar" type="HBoxContainer" parent="UI/ScenePanel/SPScroll/VBox"]
+theme_override_constants/separation = 8
+
+[node name="SPChartTitle" type="Label" parent="UI/ScenePanel/SPScroll/VBox/SPChartBar"]
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.059, 0.09, 0.165, 1)
+theme_override_font_sizes/font_size = 18
+text = "曲线图"
+
+[node name="SPChartZoomBtn" type="Button" parent="UI/ScenePanel/SPScroll/VBox/SPChartBar"]
+custom_minimum_size = Vector2(0, 44)
+text = "放大图表"
+
+[node name="SPChartCollapseBtn" type="Button" parent="UI/ScenePanel/SPScroll/VBox/SPChartBar"]
+custom_minimum_size = Vector2(0, 44)
+text = "收起图表"
 
 [node name="SPChart" type="Control" parent="UI/ScenePanel/SPScroll/VBox"]
-custom_minimum_size = Vector2(360, 200)
+custom_minimum_size = Vector2(380, 240)
 size_flags_vertical = 3
 script = ExtResource("8")
+
+[node name="SPLive" type="VBoxContainer" parent="UI/ScenePanel/SPScroll/VBox"]
+theme_override_constants/separation = 4
 
 [node name="SPBack" type="Button" parent="UI/ScenePanel/SPScroll/VBox"]
 custom_minimum_size = Vector2(0, 44)

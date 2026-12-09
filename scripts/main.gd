@@ -223,7 +223,7 @@ func _setup_labels() -> void:
 		labels.add_label(String(e["text"]), DataLoader.color_from_hex(e["color"]), int(e["prio"]), Vector3(pos[0], pos[1], pos[2]))
 	labels.add_label("操场 · 田径场", Color("#c2503f"), int(campus_data["playground"]["label_prio"]), Vector3(-109, 5, -18))
 	labels.add_label("池塘", Color("#2e7f86"), int(campus_data["pond"]["label_prio"]), Vector3(77, 2.5, 58))
-	labels.add_label("充电区 · V2G", Color("#9a3412"), int(campus_data["charge"]["label_prio"]), Vector3(44, 8.4, 76))
+	labels.add_label("充电区", Color("#9a3412"), int(campus_data["charge"]["label_prio"]), Vector3(44, 8.4, 76))
 	labels.add_label("南门", Color("#17557f"), int(campus_data["gate"]["label_prio"]), Vector3(0, 8.5, 71))
 	_storage_label = labels.add_label("储能柜 · SOC 90%", Color("#047857"), 0, Vector3(108, 9.6, 38), "soc")
 
@@ -843,6 +843,13 @@ func _process(delta: float) -> void:
 		var k := _pending_entry
 		_pending_entry = ""
 		_finish_entry(k)
+	# 内景限位安全网（2026-12-09 教室修复线）：已落位进教室/配电房后，
+	# limits 绝不能是未 armed 状态（未 armed 时相机无盒钳制，拖动会穿墙/
+	# 穿天花板）。飞行中与待入场时不碰（那时本就应是未 armed）；退出时
+	# active_scene 已清成 ""，也不会误触。
+	if (active_scene == "classroom" or active_scene == "dist") and _pending_entry == "" and not rig.is_flying() and not rig.is_limits_armed():
+		rig.set_limits(scenes_data["scenes"][active_scene]["limits"])
+		rig.arm_limits(true)
 	if _pending_exit and not rig.is_flying():
 		_pending_exit = false
 		rig.fly_to(scenes_data["overview"]["cam"], 500)
@@ -972,7 +979,7 @@ func _refresh_panel() -> void:
 				["今日累计发电", "%s kWh" % _fmt_num(_blur10(float(sim.plan.get("pv_gen", 0.0))))],
 				["逆变器状态", "DC 转 AC 转换中" if float(st["pv"]) > 2.0 else "待机（无光照）"],
 			])
-			panel.chart.set_day(sim.plan, hour, 0.5561)
+			panel.chart.set_day(sim.plan, hour, 0.5561, playing)
 		"storage":
 			var b: float = st["batt"]
 			# 面板 SOC 条与壳体/3D 机架条共用 _soc_color（绿 >50%）：56% 为绿。
@@ -993,7 +1000,7 @@ func _refresh_panel() -> void:
 			], [
 				{"pct": float(st["soc"]) * 100.0, "color": "#" + _soc_color(float(st["soc"])).to_html(false), "resv_pct": 55.61, "resv_kwh": "120"},
 			])
-			panel.chart.set_day(sim.plan, hour, 0.5561)
+			panel.chart.set_day(sim.plan, hour, 0.5561, playing)
 		"classroom":
 			var cur: Dictionary = cls_model.at(cls_results[cls_strategy], hour)
 			var T: float = cur["T"]
@@ -1006,23 +1013,23 @@ func _refresh_panel() -> void:
 				["舒适度判定", "%s（舒适带 24–28 ℃）" % band],
 				["本策略今日空调电量", "%s kWh · %s 元" % [_fmt_num(_blur10(float(res["kwh"]))), _fmt_num(_blur10(float(res["cost"]))) ]],
 			])
-			panel.chart.set_temp(cls_results, cls_strategy, hour)
+			panel.chart.set_temp(cls_results, cls_strategy, hour, playing)
 		"charge":
 			var rows := [
-				["V2G 当前放电", "%d kW" % int(round(float(st["ev"])))],
-				["教职工参与率", "30%"],
+				["V2G 状态", "未来扩展，未纳入本次测算"],
+				["V2G 接入", "未接入（学校现仅 8 辆车）"],
 				["在场车辆", "3 辆（带 SOC 条）"],
 			]
 			var bars: Array = []
 			var ci := 0
 			for c in campus.car_fills:
 				var cur_soc := clampf(float(c["base_soc"]) + (hour - 8.0) * 0.014 - (0.10 if (bool(c["v2g"]) and float(st["ev"]) > 1.0) else 0.0), 0.08, 0.97)
-				rows.append(["车辆 %d%s" % [ci + 1, "（V2G 参与）" if bool(c["v2g"]) else ""], "%d%%" % int(round(cur_soc * 100.0))])
+				rows.append(["车辆 %d%s" % [ci + 1, "（V2G 预留）" if bool(c["v2g"]) else ""], "%d%%" % int(round(cur_soc * 100.0))])
 				bars.append({"pct": cur_soc * 100.0, "color": "#ea580c" if (bool(c["v2g"]) and float(st["ev"]) > 1.0) else ("#dc2626" if cur_soc < 0.3 else "#059669")})
 				ci += 1
 			rows.append(["离校要求", "参与车辆离校电量须达 80%"])
 			panel.set_live(rows, bars)
-			panel.chart.set_day(sim.plan, hour, 0.5561)
+			panel.chart.set_day(sim.plan, hour, 0.5561, playing)
 		"dist":
 			var rate := 100.0 * float(st["grid"]) / 3000.0
 			panel.set_live([
@@ -1033,7 +1040,7 @@ func _refresh_panel() -> void:
 			], [
 				{"pct": rate, "color": "#dc2626" if rate > 90.0 else "#0284c7"},
 			])
-			panel.chart.set_day(sim.plan, hour, 0.5561)
+			panel.chart.set_day(sim.plan, hour, 0.5561, playing)
 
 func _blur10(v: float) -> float:
 	# 四舍五入到十位（展示用模糊化，与 ui_controller.gd 的 _blur10 同口径）：

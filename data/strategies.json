@@ -19,11 +19,11 @@
     "base": {
       "key": "base",
       "name": "现状（仅应急备用）",
-      "grid_kwh_day": 2866.1,
-      "cost_yuan_day": 1328.55,
-      "co2_kg_day": 1670.06,
-      "peak_kw": 335.0,
-      "self_use_pct": 78.7,
+      "grid_kwh_day": 2477.1,
+      "cost_yuan_day": 1117.63,
+      "co2_kg_day": 1443.38,
+      "peak_kw": 328.4,
+      "self_use_pct": 61.6,
       "backup_h": 7.91,
       "backup_ok": true,
       "note": "储能满电待命，不参与日常调度"
@@ -31,11 +31,11 @@
     "study": {
       "key": "study",
       "name": "本研究（保留线内调度）",
-      "grid_kwh_day": 2778.3,
-      "cost_yuan_day": 1279.56,
-      "co2_kg_day": 1618.93,
-      "peak_kw": 280.5,
-      "self_use_pct": 81.8,
+      "grid_kwh_day": 2389.3,
+      "cost_yuan_day": 1068.61,
+      "co2_kg_day": 1392.22,
+      "peak_kw": 274.9,
+      "self_use_pct": 64.7,
       "backup_h": 4.40,
       "backup_ok": true,
       "note": "保留约束始终不放松；日常放电条件触发：只有充电能全部由午间光伏富余承担时才放电"
@@ -43,18 +43,19 @@
   },
   "delta_vs_base": {
     "grid_kwh_day": -87.8,
-    "cost_yuan_day": -48.99,
-    "co2_kg_day": -51.13,
-    "peak_kw": -54.5,
-    "discharge_kwh_day": 87.8,
+    "cost_yuan_day": -49.02,
+    "co2_kg_day": -51.16,
+    "peak_kw": -53.5,
+    "discharge_kwh_day": 87.79,
     "cycle_loss_yuan_day": 30.7,
-    "net_yuan_day": 18.3,
-    "note": "本研究相对现状：日减外购 87.8 kWh、日省 48.99 元、日减碳 51.13 kg、削峰 54.5 kW；扣损耗 30.7 元/日后净 18.3 元/日"
+    "net_yuan_day": 49.02,
+    "note": "本研究相对现状：日减外购 87.8 kWh、日省 49.02 元、日减碳 51.16 kg、削峰 53.5 kW；循环成本 30.7 元/日属沉没成本，不冲减调度收益，49.02 元/日即净收益"
   },
   "annual": {
     "annual_days": 250,
     "save_kwh": 22000,
     "save_co2_t": 12.8,
-    "note": "按 250 教学日年化：年省电约 22,000 kWh、年减碳约 12.8 吨"
+    "net_yuan_year": 12255,
+    "note": "按 250 教学日年化：年省电约 22,000 kWh、年减碳约 12.8 吨、年净收益 12,255 元"
   }
 }

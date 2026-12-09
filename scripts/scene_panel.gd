@@ -29,6 +29,11 @@ var chart: Charts
 var min_btn: Button
 var _back_btn: Button # 返回按钮：信息卡时改文案为“关闭”，build() 时恢复“返回总览”
 var _minimized := false
+var _chart_bar: HBoxContainer
+var _zoom_btn: Button
+var _collapse_btn: Button
+var _chart_large := false
+var _chart_collapsed := false
 var _cls_sel: OptionButton
 var _shell_btn: Button # 储能外壳开关按钮：进场自动开壳时 main.gd 靠它同步文案
 
@@ -47,10 +52,62 @@ func _ready() -> void:
 	$SPScroll/VBox/SPBack.pressed.connect(func() -> void: back_pressed.emit())
 	_springs.attach(min_btn)
 	_springs.attach($SPScroll/VBox/SPBack)
+	# 图表操作条（SPChartBar）：放大/缩小、收起/展开。窄屏下放大不可用。
+	_chart_bar = $SPScroll/VBox/SPChartBar
+	_zoom_btn = $SPScroll/VBox/SPChartBar/SPChartZoomBtn
+	_collapse_btn = $SPScroll/VBox/SPChartBar/SPChartCollapseBtn
+	UITokens.style_solid_button(_zoom_btn)
+	UITokens.style_solid_button(_collapse_btn)
+	_zoom_btn.pressed.connect(func() -> void: set_chart_large(not _chart_large))
+	_collapse_btn.pressed.connect(func() -> void: set_chart_collapsed(not _chart_collapsed))
+	_springs.attach(_zoom_btn)
+	_springs.attach(_collapse_btn)
 	# 附加控件里的按钮（储能外壳开关）也在 build() 里挂弹簧，见 build() 末尾
 
 func _process(delta: float) -> void:
 	_springs.tick(delta)
+
+## 图表尺寸三态：正常（面板 400px 宽、图表 380×240，约占 1280×720 页面的 1/4
+## 高度方向）/ 放大（面板 688px 宽、图表 640×400，约占页面 28% 宽）/ 收起（图表隐藏，
+## 只留操作条）。窄屏（<672px）强制回正常尺寸、放大按钮不可用。
+func _apply_chart_size() -> void:
+	var narrow := false
+	if is_inside_tree():
+		narrow = get_viewport().get_visible_rect().size.x < 672.0
+	if narrow:
+		_chart_large = false
+		if _zoom_btn != null:
+			_zoom_btn.disabled = true
+			_zoom_btn.text = "放大图表"
+		return
+	if _zoom_btn != null:
+		_zoom_btn.disabled = false
+		_zoom_btn.text = "缩小图表" if _chart_large else "放大图表"
+	if _collapse_btn != null:
+		_collapse_btn.text = "展开图表" if _chart_collapsed else "收起图表"
+	if _chart_large:
+		offset_left = -700.0
+		custom_minimum_size = Vector2(660, 0)
+		chart.custom_minimum_size = Vector2(640, 400)
+	else:
+		offset_left = -412.0
+		custom_minimum_size = Vector2(370, 0)
+		chart.custom_minimum_size = Vector2(380, 240)
+	chart.visible = not _chart_collapsed and not _minimized
+
+func set_chart_large(large: bool) -> void:
+	if is_inside_tree() and get_viewport().get_visible_rect().size.x < 672.0:
+		return # 窄屏不放大
+	if large and _chart_collapsed:
+		_chart_collapsed = false
+	_chart_large = large
+	_apply_chart_size()
+
+func set_chart_collapsed(collapsed: bool) -> void:
+	if collapsed and _chart_large:
+		_chart_large = false # 收起时同时退出放大
+	_chart_collapsed = collapsed
+	_apply_chart_size()
 
 func _play_enter() -> void:
 	_enter_token += 1
@@ -81,7 +138,9 @@ func _play_enter() -> void:
 func build(title: String, extra_kind: String, shell_open: bool) -> void:
 	title_label.text = title
 	# 信息卡之后进场景：图表恢复、返回按钮文案恢复（show_info 藏了图表、改了文案）。
-	chart.visible = not _minimized
+	chart.visible = not _minimized and not _chart_collapsed
+	if _chart_bar != null:
+		_chart_bar.visible = not _minimized
 	if _back_btn != null:
 		_back_btn.text = "返回总览"
 	# 双开溢出修补（run 45297927902 的 16 图）：内容包进 SPScroll 后，换场景
@@ -144,6 +203,7 @@ func show_info(title: String, rows: Array) -> void:
 	if _minimized:
 		set_minimized(false)
 	set_live(rows)
+	set_chart_large(false) # 信息卡退出放大态，图表仍按卡片规则隐藏
 	chart.visible = false
 	if _back_btn != null:
 		_back_btn.text = "关闭"
@@ -223,7 +283,9 @@ func set_live(rows: Array, bars: Array = []) -> void:
 func set_minimized(m: bool) -> void:
 	_minimized = m
 	live_box.visible = not m
-	chart.visible = not m
+	chart.visible = not m and not _chart_collapsed
+	if _chart_bar != null:
+		_chart_bar.visible = not m
 	extra_box.visible = not m
 	min_btn.text = "展开详情" if m else "收起详情"
 	minimize_toggled.emit(m)
@@ -301,12 +363,13 @@ func apply_narrow_layout(w: float) -> void:
 		offset_left = -(w - 24.0)
 		custom_minimum_size = Vector2(280, 0)
 		chart.custom_minimum_size = Vector2(0, 200)
+		# 窄屏强制回正常尺寸、放大按钮不可用（_apply_chart_size 兜底）。
+		_chart_large = false
+		if _zoom_btn != null:
+			_zoom_btn.disabled = true
+			_zoom_btn.text = "放大图表"
 	else:
-		offset_left = -412.0
-		custom_minimum_size = Vector2(370, 0)
-		# 图表 360×200（改版放大：宽 320→360 与面板同宽，高 180→200；
-		# 长行换行后内容高 +20px 已由 ScrollContainer 兜底，不再压场景栏）。
-		chart.custom_minimum_size = Vector2(360, 200)
+		_apply_chart_size()
 
 func _on_min_pressed() -> void:
 	set_minimized(not _minimized)

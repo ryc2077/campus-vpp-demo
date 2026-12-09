@@ -31,6 +31,9 @@ func set_limits(lim: Dictionary) -> void:
 func arm_limits(armed: bool) -> void:
 	_limits_armed = armed
 
+func is_limits_armed() -> bool:
+	return _limits_armed
+
 func cancel_flight() -> void:
 	_fly = {}
 
@@ -99,6 +102,31 @@ func _clamp_orbit() -> void:
 		target.x = clampf(target.x, float(tb[0][0]), float(tb[1][0]))
 		target.y = clampf(target.y, float(tb[0][1]), float(tb[1][1]))
 		target.z = clampf(target.z, float(tb[0][2]), float(tb[1][2]))
+	# 射线-盒钳制（2026-12-09 教室修复线）：只钳位置不够——相机贴到盒边
+	# 缘时（离黑板 0.58m）仍可能正对黑板糊满屏。沿视线方向算出目标点到
+	# 盒子（内收 0.15m 裕量）的出口距离，dist 不许超过它，相机从根上就
+	# 到不了墙边。位置盒钳制仍在 _process 里当后备。裕量取 0.15m 是为了
+	# 不拉动默认内景机位（dist 5.5，出口 5.39，几乎不动）。
+	if _limits.has("camera_box"):
+		var cbx: Array = _limits["camera_box"]
+		var mn := Vector3(float(cbx[0][0]), float(cbx[0][1]), float(cbx[0][2])) + Vector3(0.15, 0.15, 0.15)
+		var mx := Vector3(float(cbx[1][0]), float(cbx[1][1]), float(cbx[1][2])) - Vector3(0.15, 0.15, 0.15)
+		var dir := Vector3(cos(el) * sin(az), sin(el), cos(el) * cos(az))
+		var t_exit := 1e9
+		var ok := true
+		for axis in range(3):
+			var d := dir[axis]
+			var o := target[axis]
+			if absf(d) < 0.0001:
+				if o < mn[axis] or o > mx[axis]:
+					ok = false
+					break
+			else:
+				var t1 := (mn[axis] - o) / d
+				var t2 := (mx[axis] - o) / d
+				t_exit = minf(t_exit, maxf(t1, t2))
+		if ok and t_exit > 0.5:
+			dist = minf(dist, t_exit)
 
 func _process(delta: float) -> void:
 	if auto_rotate and _fly.is_empty():
@@ -182,7 +210,14 @@ func _unhandled_input(event: InputEvent) -> void:
 			_pointers[sd.index] = sd.position
 			if _pointers.size() == 1:
 				az -= dd.x * 0.006
-				el = clampf(el + dd.y * 0.004, 0.14, 1.25)
+				# 触屏俯仰角之前写死 0.14–1.25、不走 limits（鼠标分支是走的），
+				# 教室里能拖到 1.25 钻天花板；改成与鼠标同口径。
+				var el_min := 0.14
+				var el_max := 1.25
+				if not _limits.is_empty() and _limits.has("el"):
+					el_min = float(_limits["el"][0])
+					el_max = float(_limits["el"][1])
+				el = clampf(el + dd.y * 0.004, el_min, el_max)
 			elif _pointers.size() == 2:
 				var pts: Array = _pointers.values()
 				var d := (pts[0] as Vector2).distance_to(pts[1] as Vector2)

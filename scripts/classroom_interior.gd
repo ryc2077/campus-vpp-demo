@@ -42,6 +42,8 @@ func _build() -> void:
 		inst.name = "ClassroomGLB"
 		add_child(inst)
 		_fix_chair_layout(inst)
+		_fix_desk_materials(inst)
+		_add_thermometer_glb()
 		_add_fill_light()
 		return
 	_build_procedural()
@@ -72,21 +74,10 @@ func _fix_chair_layout(inst: Node) -> void:
 			desks[nm.substr(5)] = mi
 		elif nm.begins_with("chair_"):
 			chairs.append(mi)
-	var _desk_mat_done := false
 	for d in desks.values():
 		(d as Node3D).rotation.y = 0.0
-		# 桌面提亮（2026-12-05）：03 图里桌面与浅色地面几乎同色、看不见（fix2 同病，
-		# 只有烘焙轮的噪点让桌面显形）。desk_wood（mat 6）只被 48 张学生桌共用
-		# （mesh 73 prim 0），提亮 albedo（×纹理）让桌面暖亮、与地面区分。
-		# albedo_color >1 是 HDR 乘数，渲染时钳制，不发光。若桌面根本不渲染，
-		# 这招无效，CI 图会直接证明（再查渲染原因）。
-		if not _desk_mat_done:
-			_desk_mat_done = true
-			var dm := (d as MeshInstance3D).mesh as ArrayMesh
-			if dm != null and dm.get_surface_count() > 0:
-				var sm := dm.surface_get_material(0) as StandardMaterial3D
-				if sm != null:
-					sm.albedo_color = Color(1.4, 1.25, 1.05)
+	# 桌面提亮已由 _fix_desk_materials 接管（2026-12-05 的 albedo 1.4 倍
+	# 在实机上仍读成黑平板，见 _fix_desk_materials 注释），这里不再单改。
 	for ch in chairs:
 		var key := String(ch.name).substr(6)
 		if not desks.has(key):
@@ -94,6 +85,155 @@ func _fix_chair_layout(inst: Node) -> void:
 		var d := desks[key] as MeshInstance3D
 		ch.rotation.y = 0.0
 		ch.position = d.position + Vector3(0.55, 0, 0)
+
+# 桌椅材质修复（2026-12-09 教室修复线）：GLB 桌椅在用户真机（Windows，
+# GL Compatibility）上读成黑平板。探针事实：桌面贴图本身是暖木色
+# （均值 0.77,0.62,0.41），近景探针里桌面也是亮木色；但实机整片黑，
+# 2026-12-05 的 albedo 1.4 倍提亮也没救回来。材质对灯光/环境的依赖
+# 太重是主因：chair_wood 底色近黑 (0.09,0.13,0.22)、leg_metal metallic
+# 0.75（金属面在暗室内反射不到环境光就发黑）、desk_wood 还挂着法线贴图。
+# 修法：三件套全部改纯色、无贴图、低金属——桌面暖木色、椅面蓝灰、腿中灰，
+# 不依赖贴图与环境反射，任何灯光下都可读。讲台桌（DeskWood/DeskDark）
+# 与黑板（BoardGreen）同法处理：讲台面暖木、体暖灰棕，黑板提亮 1.3 倍
+# （仍是深绿黑板，不是黑块）。材质是共享实例（48 桌共用 1 个 desk_wood），
+# 改一次全生效；只动教室 GLB 内的材质，不碰别的场景。
+func _set_solid(sm: StandardMaterial3D, col: Color, metallic: float, rough: float) -> void:
+	sm.albedo_texture = null
+	sm.metallic_roughness_texture = null
+	sm.normal_texture = null
+	sm.albedo_color = col
+	sm.metallic = metallic
+	sm.roughness = rough
+
+func _fix_desk_materials(inst: Node) -> void:
+	var done := {}
+	var fixed := 0
+	var stack: Array = [inst]
+	while not stack.is_empty():
+		var nd: Node = stack.pop_back()
+		for ch in nd.get_children():
+			stack.append(ch)
+		var mi := nd as MeshInstance3D
+		if mi == null:
+			continue
+		var mesh := mi.mesh as ArrayMesh
+		if mesh == null:
+			continue
+		var nm := String(mi.name)
+		for si in range(mesh.get_surface_count()):
+			var sm := mesh.surface_get_material(si) as StandardMaterial3D
+			if sm == null:
+				continue
+			var key := sm.get_instance_id()
+			if done.has(key):
+				continue
+			# 学生桌/椅按 surface 序号定材质（探针核对：surf0=木、surf1=腿）
+			if nm.begins_with("desk_"):
+				done[key] = true
+				if si == 0:
+					_set_solid(sm, Color(0.72, 0.52, 0.30), 0.0, 0.75)
+				elif si == 1:
+					_set_solid(sm, Color(0.45, 0.47, 0.50), 0.1, 0.55)
+				fixed += 1
+			elif nm.begins_with("chair_"):
+				done[key] = true
+				if si == 0:
+					_set_solid(sm, Color(0.36, 0.44, 0.56), 0.0, 0.75)
+				elif si == 1:
+					_set_solid(sm, Color(0.45, 0.47, 0.50), 0.1, 0.55)
+				fixed += 1
+			elif nm == "DeskTop":
+				done[key] = true
+				_set_solid(sm, Color(0.62, 0.42, 0.24), 0.0, 0.75)
+				fixed += 1
+			elif nm == "DeskSideR" or nm == "DeskSideL" or nm == "DeskPlinth" or nm == "DeskFront":
+				done[key] = true
+				_set_solid(sm, Color(0.32, 0.27, 0.22), 0.0, 0.8)
+				fixed += 1
+			elif nm == "Blackboard":
+				done[key] = true
+				sm.albedo_color = Color(1.3, 1.3, 1.3)
+				fixed += 1
+	print("[Classroom] 桌椅材质修复：改了 %d 个共享材质" % fixed)
+
+# 墙面温度计（2026-12-09 教室修复线）：GLB 模式之前没有温度计（只在
+# 程序化回退分支里有个无刻度无数字的色块）。新版挂在黑板墙（西墙）黑板
+# 北侧，默认机位可见。结构：白底板 + 温度管 + 5 档刻度 + 数字读数
+# （Label3D，接 set_ac 的模型温度实时变，不是写死数）。
+# 温度管本地坐标：管身 0.85 高、中心 y=-0.05（底 -0.475、顶 0.375）；
+# 填充柱满高 0.8，按 frac 从管底往上长（set_ac 里算）。
+const THERMO_TUBE_BOTTOM := -0.475
+const THERMO_FILL_FULL_H := 0.8
+var thermo_label: Label3D
+
+func _add_thermometer_glb() -> void:
+	# 西墙 x=-4.78，黑板占 z[-1.8,1.8]；温度计放 z=-2.7（黑板北侧），
+	# y=1.9，朝 +x（向室内）。底板 0.04 厚、中心 x=-4.78，背面正好贴墙面
+	# （黑板背面也在 -4.80），正面与黑板前沿齐平。
+	_add_thermometer(Vector3(-4.78, 1.9, -2.7), Vector3(1, 0, 0))
+
+func _add_thermometer(pos: Vector3, facing: Vector3) -> void:
+	var g := Node3D.new()
+	g.name = "Thermometer"
+	g.position = pos
+	# Label3D 文字朝 +z；Basis.looking_at 让 -z 对准给定方向，
+	# 要 +z 对准室内（facing），就传 -facing。
+	g.rotation = Basis.looking_at(-facing, Vector3.UP).get_euler()
+	add_child(g)
+	# 底板：0.34 宽 × 1.1 高 × 0.04 厚，白底
+	var plate := MeshInstance3D.new()
+	var pb := BoxMesh.new()
+	pb.size = Vector3(0.34, 1.1, 0.04)
+	plate.mesh = pb
+	plate.material_override = _mat(Color("#f8f6f0"), 0.6)
+	g.add_child(plate)
+	# 温度管（固定外框）：0.07 宽 × 0.85 高，浅灰
+	var tube := MeshInstance3D.new()
+	var tb := BoxMesh.new()
+	tb.size = Vector3(0.07, 0.85, 0.02)
+	tube.mesh = tb
+	tube.position = Vector3(-0.06, -0.05, 0.03)
+	tube.material_override = _mat(Color("#d7dee6"), 0.4)
+	g.add_child(tube)
+	# 填充柱（随温度伸缩，set_ac 驱动）
+	var fill_mat := StandardMaterial3D.new()
+	fill_mat.albedo_color = Color("#2fbf71")
+	fill_mat.emission_enabled = true
+	fill_mat.emission = Color("#2fbf71")
+	fill_mat.emission_energy_multiplier = 0.5
+	thermo_fill = MeshInstance3D.new()
+	var fb := BoxMesh.new()
+	fb.size = Vector3(0.05, THERMO_FILL_FULL_H, 0.03)
+	thermo_fill.mesh = fb
+	thermo_fill.position = Vector3(-0.06, THERMO_TUBE_BOTTOM + THERMO_FILL_FULL_H * 0.5, 0.045)
+	thermo_fill.material_override = fill_mat
+	g.add_child(thermo_fill)
+	# 刻度：5 档（20/24/28/32/36℃），横条 + 数字
+	var tick_mat := _mat(Color("#334155"), 0.6)
+	for tv in [20.0, 24.0, 28.0, 32.0, 36.0]:
+		var ty: float = THERMO_TUBE_BOTTOM + (tv - 15.0) / 22.0 * THERMO_FILL_FULL_H
+		var tick := MeshInstance3D.new()
+		var tk := BoxMesh.new()
+		tk.size = Vector3(0.07, 0.015, 0.01)
+		tick.mesh = tk
+		tick.position = Vector3(0.045, ty, 0.03)
+		tick.material_override = tick_mat
+		g.add_child(tick)
+		var num := Label3D.new()
+		num.text = str(int(tv))
+		num.font_size = 16
+		num.pixel_size = 0.004
+		num.position = Vector3(0.13, ty, 0.03)
+		num.modulate = Color("#334155")
+		g.add_child(num)
+	# 数字读数：管下方大字，实时温度（set_ac 每帧更新）
+	thermo_label = Label3D.new()
+	thermo_label.text = "--.-℃"
+	thermo_label.font_size = 32
+	thermo_label.pixel_size = 0.008
+	thermo_label.position = Vector3(0.0, -0.68, 0.03)
+	thermo_label.modulate = Color("#1e293b")
+	g.add_child(thermo_label)
 
 # R2-T30 室内补光：两盏暖色聚光灯，水平对打南/北墙（BLENDER_MODELS.md §30）。
 # 只照室内：SpotLight3D 默认 spot_range=5m，灯在房间中心、锥角 120°，
@@ -148,6 +288,24 @@ func _add_fill_light() -> void:
 	sp3.spot_attenuation = 1.0
 	sp3.shadow_enabled = false
 	add_child(sp3)
+	# 桌上补光（2026-12-09 教室修复线）：原有三盏全是水平打墙，桌面（朝上）
+	# 几乎吃不到直射光。顶上加两盏朝下的宽锥聚光（x=±2.4，天花板下 2.9m），
+	# 专照桌面与椅面；锥角 120°、能量 0.9、range 5m、无阴影，墙面只吃到
+	# 掠射光、不抬亮。
+	var di := 0
+	for lx in [-2.4, 2.4]:
+		var sp4 := SpotLight3D.new()
+		sp4.name = "FillSpotDown%d" % di
+		di += 1
+		sp4.position = Vector3(lx, 2.9, 0)
+		sp4.rotation = Vector3(-PI / 2, 0, 0)
+		sp4.light_color = FILL_COLOR
+		sp4.light_energy = 0.9
+		sp4.spot_angle = 120.0
+		sp4.spot_range = 5.0
+		sp4.spot_attenuation = 1.0
+		sp4.shadow_enabled = false
+		add_child(sp4)
 
 func _build_procedural() -> void:
 	# 地面 / 天花
@@ -209,14 +367,8 @@ func _build_procedural() -> void:
 		led_mat.emission_energy_multiplier = 0.4
 		var led := _box(Vector3(ax + 0.55, 2.9, -D / 2 + 0.44), Vector3(0.12, 0.12, 0.05), led_mat)
 		ac_leds.append(led)
-	# 墙面温度计（东墙）
-	_box(Vector3(W / 2 - 0.12, 1.9, 0.5), Vector3(0.06, 1.1, 0.35), _mat(Color("#e8e2d4")))
-	var fill_mat := StandardMaterial3D.new()
-	fill_mat.albedo_color = Color("#2fbf71")
-	fill_mat.emission_enabled = true
-	fill_mat.emission = Color("#2fbf71")
-	fill_mat.emission_energy_multiplier = 0.5
-	thermo_fill = _box(Vector3(W / 2 - 0.12, 1.55, 0.5), Vector3(0.07, 0.5, 0.2), fill_mat)
+	# 墙面温度计（东墙，与 GLB 版同一套组件；回退分支才走这里）
+	_add_thermometer(Vector3(W / 2 - 0.10, 1.9, 0.5), Vector3(-1, 0, 0))
 	# 冷气 / 热浪气流板（半透明，开关由 main 控制显隐）
 	var cool_mat := StandardMaterial3D.new()
 	cool_mat.albedo_color = Color(0.2, 0.6, 1.0, 0.18)
@@ -248,11 +400,15 @@ func set_ac(on: bool, temp_c: float, t: float) -> void:
 	if thermo_fill != null:
 		var frac := clampf((temp_c - 15.0) / 22.0, 0.04, 1.0)
 		thermo_fill.scale.y = frac
-		thermo_fill.position.y = 1.35 + 0.55 * frac
+		# 填充柱本地坐标：从管底往上长（管底 THERMO_TUBE_BOTTOM，满高
+		# THERMO_FILL_FULL_H）；旧版的世界坐标式 1.35+0.55*frac 已作废。
+		thermo_fill.position.y = THERMO_TUBE_BOTTOM + THERMO_FILL_FULL_H * frac * 0.5
 		var m2: StandardMaterial3D = thermo_fill.material_override
 		var col := Color("#3b82c4") if temp_c < 24.0 else (Color("#e2574c") if temp_c > 28.0 else Color("#2fbf71"))
 		m2.albedo_color = col
 		m2.emission = col
+	if thermo_label != null:
+		thermo_label.text = "%.1f℃" % temp_c
 	# GLB 模式下程序化气流板不存在（_build 已整体换成 GLB），判空避免报错
 	if cool_fx != null:
 		cool_fx.visible = on

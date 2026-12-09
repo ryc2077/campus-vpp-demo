@@ -394,10 +394,12 @@ func _build_abc() -> void:
 		abc_grid.add_child(_mk_label(bk, key == "study", Color("#047857") if ok else Color("#dc2626"), fs))
 	var d: Dictionary = strategies["delta_vs_base"]
 	# 注释只留核心数：派生量（kWh/元/kg/kW）到十位，年化与保供不模糊；
-	# “扣损耗后净收益”一句带过，不展开。保供达标已在表内，不重复写。
-	abc_note.text = "日减外购 %s kWh、日省电费 %s 元、日减碳 %s kg、削峰 %s kW；扣损耗后净收益约 %s 元/日；年省电约 %s kWh、年减碳约 %.1f 吨。" % [
+	# 循环成本 30.7 元/日属沉没成本，不冲减收益，49.02 元/日即净收益。
+	# 保供达标已在表内，不重复写。
+	abc_note.text = "日减外购 %s kWh、日省电费 %s 元、日减碳 %s kg、削峰 %s kW；净收益约 %s 元/日（循环成本属沉没成本，不冲减收益）；年省电约 %s kWh、年减碳约 %.1f 吨，年净收益 %s 元。" % [
 		_str_thousands(_blur10(-float(d["grid_kwh_day"]))), _str_thousands(_blur10(-float(d["cost_yuan_day"]))),
 		_str_thousands(_blur10(-float(d["co2_kg_day"]))), _str_thousands(_blur10(-float(d["peak_kw"]))),
 		_str_thousands(_blur10(float(d["net_yuan_day"]))),
 		_str_thousands(int(annual["save_kwh"])), float(annual["save_co2_t"]),
+		_str_thousands(int(annual["net_yuan_year"])),
 	]

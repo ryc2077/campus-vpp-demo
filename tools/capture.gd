@@ -39,9 +39,10 @@ func _process(_delta: float) -> bool:
 		else:
 			print("CAPTURE: no enter_scene method on main, staying on overview")
 	if _frames >= _wait_frames:
-		# 再等两帧确保本帧已渲染完
-		await process_frame
-		await process_frame
+		# 注意：不在 _process 里 await（挂起后函数返回的 FunctionState 转 bool
+		# 为真，主循环会当作退出信号、静默退出，见 probe_pixel_legs.gd R2-T37
+		# 实测——本函数之前就是这么静默退出的）。直接取上一帧已渲染好的
+		# 根视口纹理同步截图。
 		var tex := root.get_texture()
 		if tex == null:
 			print("CAPTURE-FAIL: root texture is null")

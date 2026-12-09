@@ -17,23 +17,29 @@ var cls_results: Dictionary = {}
 var cls_strategy := "opt"
 var hour := 12.0
 var reserve_pct := 0.5561
+# 仿真是否开始过（2026-12-09 教室修复线）：一点“开始仿真”就全天数据全
+# 显示是用户投诉的点。started 一旦被置真就闩住（暂停/拖时间轴也不回空），
+# 只有从未开始时图表是空的；开始后只画到当前模拟时刻。
+var started := false
 
 const AXIS_COL := Color("#64748b") # 轴字/刻度：白底约 4.8:1
 const TEXT_COL := Color("#1e293b") # 图例/标注文字
 const LABEL_SIZE := 13 # 图例/轴字 13px（改版放大一档；原 12px 在 360px 宽图上偏小）
 
-func set_day(p: Dictionary, h: float, res_pct: float) -> void:
+func set_day(p: Dictionary, h: float, res_pct: float, running: bool = false) -> void:
 	mode = "day"
 	plan = p
 	hour = h
 	reserve_pct = res_pct
+	started = started or running
 	queue_redraw()
 
-func set_temp(results: Dictionary, strategy: String, h: float) -> void:
+func set_temp(results: Dictionary, strategy: String, h: float, running: bool = false) -> void:
 	mode = "temp"
 	cls_results = results
 	cls_strategy = strategy
 	hour = h
+	started = started or running
 	queue_redraw()
 
 func _draw() -> void:
@@ -131,6 +137,21 @@ func _draw_day() -> void:
 	draw_dashed_line(Vector2(pad_l, res_y), Vector2(pad_l + iw, res_y), Color(0.86, 0.15, 0.15, 0.7), 1.5, 5.0)
 	draw_string(font, Vector2(pad_l + 4, res_y - 4), "保留线 %.2f%%" % (reserve_pct * 100.0), HORIZONTAL_ALIGNMENT_LEFT, -1, LABEL_SIZE, Color("#dc2626"))
 	# 图例（两行，色块 + 深色文字 + 当前值；不只靠颜色）
+	# 仿真未开始：只画图例名（无数值）+ 提示，不画任何数据线/面积/播放头。
+	if not started:
+		var lx0 := pad_l + 4.0
+		lx0 = _legend_item(font, lx0, pad_t - 20, "负荷", Color("#db2777"))
+		lx0 = _legend_item(font, lx0, pad_t - 20, "光伏", Color("#ca8a04"))
+		lx0 = _legend_item(font, lx0, pad_t - 20, "购电", Color("#0284c7"))
+		lx0 = pad_l + 4.0
+		lx0 = _legend_item(font, lx0, pad_t - 6, "储能（虚线）", Color("#ea580c"))
+		lx0 = _legend_item(font, lx0, pad_t - 6, "SOC", Color("#059669"))
+		var hint := "点击「开始仿真」后随模拟时刻画出"
+		var hw := font.get_string_size(hint, HORIZONTAL_ALIGNMENT_LEFT, -1, LABEL_SIZE + 2).x
+		# 提示放图内偏下处（0.85）：居中会撞上保留线标签（保留线在 0.444 高度，
+		# 与居中 0.5 只差约 10px，实测两行字叠在一起）。
+		draw_string(font, Vector2(pad_l + (iw - hw) * 0.5, pad_t + ih * 0.85), hint, HORIZONTAL_ALIGNMENT_LEFT, -1, LABEL_SIZE + 2, Color("#64748b"))
+		return
 	var idx := clampi(int(round(clampf(hour, 0.0, 24.0) * 4.0)), 0, 95)
 	var lx := pad_l + 4.0
 	lx = _legend_item(font, lx, pad_t - 20, "负荷 %d" % int(round(float((plan["load"] as Array)[idx]))), Color("#db2777"))
@@ -139,19 +160,22 @@ func _draw_day() -> void:
 	lx = pad_l + 4.0
 	lx = _legend_item(font, lx, pad_t - 6, "储能 %d（虚线）" % int(round(float((plan["batt"] as Array)[idx]))), Color("#ea580c"))
 	lx = _legend_item(font, lx, pad_t - 6, "SOC %d%%" % int(round(float((plan["soc"] as Array)[idx]) * 100.0)), Color("#059669"))
-	# SOC 面积
+	# 只画到当前模拟时刻（15 分钟点，h <= hour）
+	var n := clampi(int(hour * 4.0) + 1, 0, 96)
+	# SOC 面积（只到当前时刻）
 	var soc_pts := PackedVector2Array()
 	var soc_arr: Array = plan["soc"]
-	for i in range(96):
+	for i in range(n):
 		soc_pts.append(Vector2(x_of.call(i), y_soc.call(float(soc_arr[i]))))
-	soc_pts.append(Vector2(x_of.call(95), pad_t + ih))
-	soc_pts.append(Vector2(x_of.call(0), pad_t + ih))
-	draw_colored_polygon(soc_pts, Color(0.02, 0.59, 0.42, 0.10))
-	_draw_series(plan["load"], x_of, y_of, Color("#db2777"), 1.8)
-	_draw_series(plan["pv"], x_of, y_of, Color("#ca8a04"), 1.8)
-	_draw_series(plan["grid"], x_of, y_of, Color("#0284c7"), 1.8)
-	_draw_dashed_series(plan["batt"], x_of, y_of, Color("#ea580c"), 1.8)
-	_draw_series(plan["soc"], x_of, y_soc, Color("#059669"), 1.6)
+	if n > 0:
+		soc_pts.append(Vector2(x_of.call(n - 1), pad_t + ih))
+		soc_pts.append(Vector2(x_of.call(0), pad_t + ih))
+		draw_colored_polygon(soc_pts, Color(0.02, 0.59, 0.42, 0.10))
+	_draw_series((plan["load"] as Array).slice(0, n), x_of, y_of, Color("#db2777"), 1.8)
+	_draw_series((plan["pv"] as Array).slice(0, n), x_of, y_of, Color("#ca8a04"), 1.8)
+	_draw_series((plan["grid"] as Array).slice(0, n), x_of, y_of, Color("#0284c7"), 1.8)
+	_draw_dashed_series((plan["batt"] as Array).slice(0, n), x_of, y_of, Color("#ea580c"), 1.8)
+	_draw_series((plan["soc"] as Array).slice(0, n), x_of, y_soc, Color("#059669"), 1.6)
 	# 播放头
 	var xi := pad_l + iw * clampf(hour, 0.0, 24.0) / 24.0
 	draw_line(Vector2(xi, pad_t), Vector2(xi, pad_t + ih), Color(0.01, 0.52, 0.78, 0.55), 1.2)
@@ -195,6 +219,19 @@ func _draw_temp() -> void:
 		draw_string(font, Vector2(x_of.call(float(hx)) - 10, H - 5), str(hx) + "时", HORIZONTAL_ALIGNMENT_LEFT, -1, LABEL_SIZE, AXIS_COL)
 	draw_string(font, Vector2(pad_l + 4, y_of.call(28.0) - 5), "24–28℃ 舒适带", HORIZONTAL_ALIGNMENT_LEFT, -1, LABEL_SIZE, Color("#047857"))
 	# 图例（色块 + 深色文字 + 当前时刻温度；线型各不相同）
+	# 仿真未开始：只画图例名（无数值）+ 提示，不画任何数据线/圆点/播放头。
+	if not started:
+		var lx0 := pad_l + 4.0
+		lx0 = _legend_item(font, lx0, pad_t - 20, "拉闸（虚线）", Color("#dc2626"))
+		lx0 = _legend_item(font, lx0, pad_t - 20, "恒温26℃（点线）", Color("#d97706"))
+		lx0 = pad_l + 4.0
+		lx0 = _legend_item(font, lx0, pad_t - 6, "预冷+间歇（实线）", Color("#059669"))
+		var hint := "点击「开始仿真」后随模拟时刻画出"
+		var hw := font.get_string_size(hint, HORIZONTAL_ALIGNMENT_LEFT, -1, LABEL_SIZE + 2).x
+		# 提示放图内偏下处（0.85）：居中会撞上“24–28℃ 舒适带”标签（28℃ 线在
+		# 0.529 高度，与居中 0.5 只差约 5px，实测两行字叠在一起）。
+		draw_string(font, Vector2(pad_l + (iw - hw) * 0.5, pad_t + ih * 0.85), hint, HORIZONTAL_ALIGNMENT_LEFT, -1, LABEL_SIZE + 2, Color("#64748b"))
+		return
 	var gate_t := _temp_at(cls_results["gate"]["temps"], hour)
 	var const_t := _temp_at(cls_results["const"]["temps"], hour)
 	var cur_t := _temp_at(cls_results[cls_strategy]["temps"], hour)
@@ -203,6 +240,8 @@ func _draw_temp() -> void:
 	lx = _legend_item(font, lx, pad_t - 20, "恒温26℃ %.1f℃（点线）" % const_t, Color("#d97706"))
 	lx = pad_l + 4.0
 	lx = _legend_item(font, lx, pad_t - 6, "预冷+间歇 %.1f℃（实线）" % cur_t, Color("#059669"))
+	# 只画到当前模拟时刻（5 分钟点，h <= hour）
+	var n := clampi(int((hour - 6.0) * 12.0) + 1, 0, (cls_results[cls_strategy]["temps"] as Array).size())
 	var draw_temps := func(temps: Array, col: Color, width: float) -> void:
 		var pts := PackedVector2Array()
 		for i in range(temps.size()):
@@ -211,10 +250,12 @@ func _draw_temp() -> void:
 		if pts.size() > 1:
 			draw_polyline(pts, col, width, true)
 	# 拉闸虚线（淡）、恒温点线（淡）、当前策略实线（粗）+ 关键点圆点
-	_draw_dashed_series(cls_results["gate"]["temps"], func(i: int) -> float: return x_of.call(6.0 + float(i) / 12.0), func(v: float) -> float: return y_of.call(clampf(v, t_min, t_max)), Color(0.86, 0.15, 0.15, 0.45), 1.8, 6.0, 4.0)
-	_draw_dashed_series(cls_results["const"]["temps"], func(i: int) -> float: return x_of.call(6.0 + float(i) / 12.0), func(v: float) -> float: return y_of.call(clampf(v, t_min, t_max)), Color(0.85, 0.47, 0.02, 0.55), 1.8, 2.0, 3.0)
-	draw_temps.call(cls_results[cls_strategy]["temps"], Color("#059669"), 2.4)
+	_draw_dashed_series((cls_results["gate"]["temps"] as Array).slice(0, n), func(i: int) -> float: return x_of.call(6.0 + float(i) / 12.0), func(v: float) -> float: return y_of.call(clampf(v, t_min, t_max)), Color(0.86, 0.15, 0.15, 0.45), 1.8, 6.0, 4.0)
+	_draw_dashed_series((cls_results["const"]["temps"] as Array).slice(0, n), func(i: int) -> float: return x_of.call(6.0 + float(i) / 12.0), func(v: float) -> float: return y_of.call(clampf(v, t_min, t_max)), Color(0.85, 0.47, 0.02, 0.55), 1.8, 2.0, 3.0)
+	draw_temps.call((cls_results[cls_strategy]["temps"] as Array).slice(0, n), Color("#059669"), 2.4)
 	for mh in [8.0, 12.0, 14.0, 17.5]:
+		if mh > hour:
+			continue
 		var mt := _temp_at(cls_results[cls_strategy]["temps"], mh)
 		draw_circle(Vector2(x_of.call(mh), y_of.call(clampf(mt, t_min, t_max))), 3.0, Color("#059669"))
 	var px: float = x_of.call(clampf(hour, 6.0, 19.0))
