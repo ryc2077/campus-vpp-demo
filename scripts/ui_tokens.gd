@@ -86,10 +86,20 @@ static func style_solid_button(b: Button) -> void:
 
 
 ## 下拉框：与实色按钮同款（白底 + 描边 + 深色字），弹层字体由主主题兜底。
+## B1（2026-12-10）：只覆 font_color 不够——默认主题兜底的
+## font_hover_color/font_focus_color 是 (242,242,242)、font_pressed_color 是
+## 纯白 (255,255,255)，按钮一点就进 pressed/focus 态，字变白底白字；
+## 04:41 验收轮恰好回到 normal 态才“通过”，Z5 复现失败。五个字体色全覆深色，
+## 任何状态都白底深字；pressed 底本来就是白色，深色字才对。
 static func style_option_button(sel: OptionButton) -> void:
 	sel.add_theme_stylebox_override("normal", _flat(Color.WHITE, RADIUS_SOLID, BORDER, 1))
 	sel.add_theme_stylebox_override("hover", _flat(Color("#f1f5f9"), RADIUS_SOLID, BORDER, 1))
 	sel.add_theme_stylebox_override("pressed", _flat(Color.WHITE, RADIUS_SOLID, BORDER, 1))
+	sel.add_theme_stylebox_override("disabled", _flat(Color("#f1f5f9"), RADIUS_SOLID, BORDER, 1))
 	sel.add_theme_stylebox_override("focus", _focus_ring(RADIUS_SOLID))
 	sel.add_theme_color_override("font_color", FONT_DARK)
+	sel.add_theme_color_override("font_hover_color", FONT_TITLE)
+	sel.add_theme_color_override("font_pressed_color", FONT_DARK)
+	sel.add_theme_color_override("font_focus_color", FONT_DARK)
+	sel.add_theme_color_override("font_disabled_color", FONT_MID)
 	sel.add_theme_font_size_override("font_size", BTN_FONT_SIZE)
