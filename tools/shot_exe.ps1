@@ -10,6 +10,7 @@ param(
   [string]$Clicks = "",
   [string]$ShotNames = "",
   [string]$ExtraArgs = "",
+  [string]$Resolution = "1024x720",
   [int]$WaitSeconds = 150,
   [int]$AfterClickSeconds = 12,
   [switch]$NoArgs
@@ -51,7 +52,7 @@ function Save-Screenshot([string]$Path) {
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 if (-not (Test-Path $ExePath)) { throw "exe not found: $ExePath" }
 $exeArgs = @()
-if (-not $NoArgs) { $exeArgs += "--resolution", "1024x720" }
+if (-not $NoArgs -and $Resolution -ne "") { $exeArgs += "--resolution", $Resolution }
 if ($ExtraArgs -ne "") { $exeArgs += $ExtraArgs -split " " }
 Write-Output "Launching $ExePath $($exeArgs -join ' ')"
 $proc = Start-Process -FilePath $ExePath -ArgumentList $exeArgs -PassThru

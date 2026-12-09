@@ -10,7 +10,7 @@ on:
       run_id:
         description: "windows-export run id to take the exe from"
         required: true
-        default: "45872665473"
+        default: "48252432627"
       clicks:
         description: "Click points 'x,y;x,y' (absolute screen coords), empty = overview only"
         required: false
@@ -23,6 +23,10 @@ on:
         description: "Extra exe args, space separated (e.g. '-- --under' starts in underground mode; runner clicks are unreliable, prefer args)"
         required: false
         default: ""
+      resolution:
+        description: "Window resolution passed as --resolution (empty = no flag, fullscreen like double-click)"
+        required: false
+        default: "1024x720"
 
 jobs:
   exe-screenshots:
@@ -47,7 +51,7 @@ jobs:
 
       - name: Launch exe and take screenshots
         shell: pwsh
-        run: .\tools\shot_exe.ps1 -ExePath "$PWD\exe-pkg\campus-vpp-demo.exe" -OutDir "$PWD\shots" -Clicks "${{ inputs.clicks }}" -ShotNames "${{ inputs.shot_names }}" -ExtraArgs "${{ inputs.extra_args }}"
+        run: .\tools\shot_exe.ps1 -ExePath "$PWD\exe-pkg\campus-vpp-demo.exe" -OutDir "$PWD\shots" -Clicks "${{ inputs.clicks }}" -ShotNames "${{ inputs.shot_names }}" -ExtraArgs "${{ inputs.extra_args }}" -Resolution "${{ inputs.resolution }}"
 
       - name: Upload screenshots
         uses: actions/upload-artifact@v4
