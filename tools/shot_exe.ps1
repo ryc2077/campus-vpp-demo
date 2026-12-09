@@ -96,10 +96,16 @@ if ($Clicks -ne "") {
     [NativeMouse]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
     Start-Sleep -Milliseconds 150
     [NativeMouse]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
-    Start-Sleep -Milliseconds 400
-    [NativeMouse]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
-    Start-Sleep -Milliseconds 150
-    [NativeMouse]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
+    # Only scene-bar buttons (y 660-715) get a second click: re-entering a
+    # scene is idempotent, and the first click there can be swallowed by
+    # window activation (shots3). Top-bar toggles (e.g. 开始仿真 at y~33)
+    # must NOT be double-clicked — that would toggle twice and cancel it.
+    if ($y -ge 660 -and $y -le 715) {
+      Start-Sleep -Milliseconds 400
+      [NativeMouse]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
+      Start-Sleep -Milliseconds 150
+      [NativeMouse]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
+    }
     Start-Sleep -Seconds $AfterClickSeconds
     $p = Get-Process -Id $proc.Id -ErrorAction SilentlyContinue
     if (-not $p -or $p.HasExited) { Write-Output "WARN: exe exited after click $name"; break }
