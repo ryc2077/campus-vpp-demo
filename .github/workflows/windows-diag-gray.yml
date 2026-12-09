@@ -10,6 +10,13 @@ name: Windows gray-screen diagnosis (one-off)
 # Round 2 (same exe, --rendering-driver opengl3) is run by dispatching
 # again with inputs.extra_args set; it decides whether the fix is
 # "Windows also moves to GL Compatibility" like Mac did.
+# RECORDING (mandatory from the 2nd run on): the whole session is
+# screen-recorded one-shot, from launch to stop, with ffmpeg gdigrab
+# (10 fps) into diag-out/recording.mp4 — video is the primary verdict
+# evidence (does it load, is animation smooth, does it freeze, do icons
+# show, does input respond). Screenshots stay as per-point evidence.
+# ffmpeg is installed via choco if missing; if install fails the run
+# continues with screenshots only and says so in samples.txt.
 # Sampling/upload steps use if: always() (verify-style steps go red
 # often and would otherwise skip them).
 
@@ -79,13 +86,38 @@ jobs:
             $bmp.Dispose()
           }
           New-Item -ItemType Directory -Force -Path diag-out/shots | Out-Null
+          "diag started $(Get-Date -Format o) extra_args='${{ inputs.extra_args }}'" | Out-File diag-out/samples.txt
+          # --- screen recording: ffmpeg gdigrab, one continuous take ---
+          $haveFfmpeg = $null -ne (Get-Command ffmpeg -ErrorAction SilentlyContinue)
+          if (-not $haveFfmpeg) {
+            Write-Output "ffmpeg not found, installing via choco..."
+            try { choco install ffmpeg -y --no-progress } catch { Write-Output "choco install failed: $_" }
+            $haveFfmpeg = $null -ne (Get-Command ffmpeg -ErrorAction SilentlyContinue)
+          }
+          Write-Output "ffmpeg available: $haveFfmpeg"
+          "ffmpeg_available=$haveFfmpeg" | Out-File -Append diag-out/samples.txt
+          $rec = $null
+          if ($haveFfmpeg) {
+            $psi = New-Object System.Diagnostics.ProcessStartInfo
+            $psi.FileName = "ffmpeg"
+            $psi.Arguments = "-y -loglevel error -f gdigrab -framerate 10 -i desktop -pix_fmt yuv420p -preset veryfast -crf 28 diag-out/recording.mp4"
+            $psi.RedirectStandardInput = $true
+            $psi.UseShellExecute = $false
+            $psi.CreateNoWindow = $true
+            $rec = [System.Diagnostics.Process]::Start($psi)
+            Start-Sleep -Seconds 3
+            if ($rec.HasExited) { Write-Output "WARN: ffmpeg exited immediately"; "recording=FAILED_TO_START" | Out-File -Append diag-out/samples.txt; $rec = $null }
+            else { Write-Output "recording started pid=$($rec.Id)"; "recording=started pid=$($rec.Id)" | Out-File -Append diag-out/samples.txt }
+          } else {
+            "recording=NO_FFMPEG" | Out-File -Append diag-out/samples.txt
+          }
           $exe = "$PWD\rel-pkg\campus-vpp-demo.exe"
           $extra = @()
           if ("${{ inputs.extra_args }}" -ne "") { $extra = "${{ inputs.extra_args }}" -split " " }
           Write-Output "Launching $exe $($extra -join ' ')"
           $proc = Start-Process -FilePath $exe -ArgumentList $extra -PassThru
           $pid = $proc.Id
-          "diag started $(Get-Date -Format o) pid=$pid extra_args='${{ inputs.extra_args }}'" | Out-File diag-out/samples.txt
+          "pid=$pid" | Out-File -Append diag-out/samples.txt
           $logPath = "$env:APPDATA\Godot\app_userdata\Campus VPP Demo\logs\godot.log"
           $prev = 0
           foreach ($t in @(60, 120, 180, 300)) {
@@ -111,6 +143,20 @@ jobs:
           Write-Output "Stopping exe PID $pid"
           Stop-Process -Id $pid -Force -ErrorAction SilentlyContinue
           Start-Sleep -Seconds 3
+          # --- stop recording gracefully ('q' on stdin so ffmpeg writes a valid mp4 trailer) ---
+          if ($rec -and -not $rec.HasExited) {
+            $rec.StandardInput.WriteLine("q")
+            if (-not $rec.WaitForExit(20000)) { $rec.Kill(); Write-Output "WARN: ffmpeg did not exit on q, killed" }
+            else { Write-Output "recording stopped cleanly, exit=$($rec.ExitCode)" }
+          }
+          if (Test-Path diag-out/recording.mp4) {
+            $r = Get-Item diag-out/recording.mp4
+            Write-Output "recording.mp4 size=$($r.Length)"
+            "recording.mp4 size=$($r.Length)" | Out-File -Append diag-out/samples.txt
+          } else {
+            Write-Output "WARN: no recording.mp4"
+            "recording.mp4 MISSING" | Out-File -Append diag-out/samples.txt
+          }
           $p = Get-Process -Id $pid -ErrorAction SilentlyContinue
           "final: process_gone=$(-not $p)" | Out-File -Append diag-out/samples.txt
           if (Test-Path $logPath) {
