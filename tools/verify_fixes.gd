@@ -1419,8 +1419,11 @@ func _process(_delta: float) -> bool:
 						_chairs15.append(_mi15)
 				_chk("fix2-5：GLB 教室 48 张课桌在场", _desks15.size() == 48, str(_desks15.size()))
 				_chk("fix2-5：GLB 教室 48 把椅子在场", _chairs15.size() == 48, str(_chairs15.size()))
-				# 腿：每桌/椅须有 leg_metal 面、2 个表面、腿落地（y_min≤0.02）
-				# 且腿顶接到桌面/椅面（桌 ≥0.5m、椅 ≥0.8m）。
+				# 腿：每桌/椅须有 leg_metal 面、2 个表面、腿落地（y_min≤地板+0.02）
+				# 且腿顶接到桌面/椅面（桌 ≥地板+0.5m、椅 ≥地板+0.8m）。
+				# 地板 0.72：内景 2026-12-10 抬升 +0.72m（总览 GLB 首层楼板顶面 y=0.71），
+				# 腿落点随内景走，不再是 y=0。
+				var _floor15 := 0.72
 				var _leg_ok15 := true
 				var _leg_bad15 := ""
 				var _leg_n15 := 0
@@ -1441,8 +1444,8 @@ func _process(_delta: float) -> bool:
 								_leg_found15 = true
 								_leg_n15 += 1
 								var _ga15: AABB = (_mi15 as MeshInstance3D).global_transform * _surf_aabb2(_mesh15, _s15)
-								var _top_need15 := 0.5 if _is_desk15 else 0.8
-								if _ga15.position.y > 0.02 or _ga15.end.y < _top_need15:
+								var _top_need15 := _floor15 + 0.5 if _is_desk15 else _floor15 + 0.8
+								if _ga15.position.y > _floor15 + 0.02 or _ga15.end.y < _top_need15:
 									_leg_ok15 = false
 									_leg_bad15 += str((_mi15 as MeshInstance3D).name) + ":legY=" + str(_ga15) + " "
 						if not _leg_found15:
