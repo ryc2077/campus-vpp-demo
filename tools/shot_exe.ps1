@@ -10,7 +10,6 @@ param(
   [string]$Clicks = "",
   [string]$ShotNames = "",
   [string]$ExtraArgs = "",
-  [string]$Resolution = "1024x720",
   [int]$WaitSeconds = 150,
   [int]$AfterClickSeconds = 12,
   [switch]$NoArgs
@@ -24,6 +23,7 @@ using System.Runtime.InteropServices;
 public static class NativeMouse {
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int X, int Y);
   [DllImport("user32.dll")] public static extern void mouse_event(uint dwFlags, uint dx, uint dy, uint dwData, UIntPtr dwExtraInfo);
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
 }
 "@
 
@@ -52,7 +52,7 @@ function Save-Screenshot([string]$Path) {
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 if (-not (Test-Path $ExePath)) { throw "exe not found: $ExePath" }
 $exeArgs = @()
-if (-not $NoArgs -and $Resolution -ne "") { $exeArgs += "--resolution", $Resolution }
+if (-not $NoArgs) { $exeArgs += "--resolution", "1024x720" }
 if ($ExtraArgs -ne "") { $exeArgs += $ExtraArgs -split " " }
 Write-Output "Launching $ExePath $($exeArgs -join ' ')"
 $proc = Start-Process -FilePath $ExePath -ArgumentList $exeArgs -PassThru
@@ -77,6 +77,13 @@ Write-Output "Still running. Title='$($p.MainWindowTitle)'"
 Save-Screenshot (Join-Path $OutDir "00-overview.png")
 
 if ($Clicks -ne "") {
+  # shots3 (run 48378332798): every click landed on the button (hover/focus
+  # outline visible) but no scene ever switched — the press was swallowed,
+  # most likely by window activation (first click on an unfocused window).
+  # Bring the exe to the foreground first, and click each point twice: the
+  # second press is a no-op re-entry if the first already worked.
+  $p = Get-Process -Id $proc.Id -ErrorAction SilentlyContinue
+  if ($p -and $p.MainWindowHandle -ne 0) { [NativeMouse]::SetForegroundWindow($p.MainWindowHandle) | Out-Null; Start-Sleep -Milliseconds 500 }
   $points = $Clicks -split ";"
   $names = $ShotNames -split ";"
   for ($i = 0; $i -lt $points.Count; $i++) {
@@ -86,6 +93,10 @@ if ($Clicks -ne "") {
     Write-Output "Clicking ($x,$y) for $name"
     [NativeMouse]::SetCursorPos($x, $y)
     Start-Sleep -Milliseconds 300
+    [NativeMouse]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 150
+    [NativeMouse]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 400
     [NativeMouse]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
     Start-Sleep -Milliseconds 150
     [NativeMouse]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
