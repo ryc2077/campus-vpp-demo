@@ -228,8 +228,19 @@ func _setup_labels() -> void:
 	_storage_label = labels.add_label("储能柜 · SOC 90%", Color("#047857"), 0, Vector3(108, 9.6, 38), "soc")
 
 func _setup_interiors() -> void:
+	# 教室抬升 +0.72m（2026-12-10 教室修复线，根因见下）：
+	# 总览 GLB（overview-v6h）的好学楼首层楼板顶面在 y=0.71（wing_kit_slabs_001
+	# 实测：0.71/3.52/6.51/9.5/12.5 五层板），内景原先 y=0 整个沉在楼板之下，
+	# 桌子（0–0.70m）与椅面（0.415–0.485m）全被楼板盖住，只剩椅背（顶 0.888m）
+	# 露出板面——这就是 Windows 版教室“只有椅背、没有桌子”的原因。
+	# 本地 llvmpipe 复现不出，是因为本地 .godot 缓存缺总览 GLB、总览回退程序化
+	# （程序化楼体无楼板），桌子才正常显示。抬 0.72 让内景地面（0.72）落在楼板
+	# 顶面（0.71）之上 1cm（避 z-fighting）；黑板（1.72–3.07）、空调柜
+	# （0.78–2.50）、温度计（2.62）仍在二层板（3.34–3.52）之下，可见；天花板
+	# 灯具（局部 2.86–3.0 → 3.58–3.72）会没入二层板之后，不可见（已知代价，
+	# 照明由代码补光灯负责，不受影响）。配电房（125,0,38）上方无楼板，不动。
 	cls_interior = ClassroomInteriorScene.instantiate()
-	cls_interior.position = Vector3(-14, 0, -85.5)
+	cls_interior.position = Vector3(-14, 0.72, -85.5)
 	cls_interior.visible = false
 	add_child(cls_interior)
 	dist_interior = DistInteriorScene.instantiate()
