@@ -69,8 +69,9 @@ jobs:
           单文件 exe，下载后双击打开模拟，无需安装 Godot、无需额外 DLL。
 
           ### 版本
-          - 仓库 HEAD：3e74f277（修启动蓝屏：导出白名单漏了画质脚本；新增核显档；Mac dmg 恢复执行位并签名）
+          - 仓库 HEAD：9fba9f70（自 3e74f277 起只改了诊断 workflow，Demo 代码未变）
           - Godot 4.4 stable，Windows Desktop 导出，.pck 已嵌进 exe
+          - 渲染器：**GL Compatibility**（见下“本版新内容”）
           - 图标为 Godot 默认图标
 
           ### 文件
@@ -78,10 +79,14 @@ jobs:
           - SHA-256：__EXE_SHA__
 
           ### 验证
-          - GitHub Actions windows-export run 47864872709 构建成功；导出前无头逻辑验证 PASS=374 FAIL=4（4 项为已知项：配电房天花板、暴雨天光、树间距、树 <3m 占比），其余全过
-          - 新 .pck 本地实测：Vulkan 下总览正常出图（楼、跑道、树、标签都在），不再蓝屏
+          - GitHub Actions windows-export run __EXPORT_RUN__ 构建成功（GL Compatibility 导出）；导出前无头逻辑验证 __VERIFY_LINE__
+          - 全新 Windows runner 零参数诊断（60/120/180/300 秒截图 + Responding + 全程录屏 + 真实点击切场景）在发版后跑，结论见仓库 STATUS.md；`--rendering-driver opengl3` 同款绕过已在旧 exe 上验证过（Responding 从 0/4 变成 3/4、飞入动画正常播放）
 
-          ### 本版新内容（相对 v2026.12.06-slim）
+          ### 本版新内容（相对上一版 exe）
+          - **修 Windows 灰屏/未响应**：根因是 Forward+/D3D12 路径下窗口消息泵被饿死——全新 runner 上零参数跑 5 分钟，窗口连续 `Responding=False`（帧在出、消息不回；CPU 约 3.1 核、perf.log 的 fps 行证明主循环在跑，不是 Mac 式死锁）。修法照 Mac 线同款：导出时改走 **GL Compatibility** 渲染器（`--rendering-driver opengl3` 同款绕过已验证：Responding 从 0/4 变成 3/4，飞入动画正常播放）。仓库 `project.godot` 仍保持 `forward_plus` 默认，只改了 Windows 导出这一步
+          - **真机待验**：runner 用的是 Microsoft Basic Render Driver 软件光栅、第一帧能正常呈现；“一片灰”在真机（L14 核显/3050 真显卡）上出现、runner 上没出现，runner 绿了不等于真机绿了——请在真机上双击一次确认灰没了、窗口响应正常
+
+          ### 之前版本内容（相对 v2026.12.06-slim）
           - 修启动蓝屏：上个版的安装包里漏了一个画质脚本，游戏一启动就报错、3D 校园出不来，只剩蓝天和菜单。这版补上了，本地用已发安装包完整复现过蓝屏、修完验证能正常打开
           - 新增"核显"画质档：实时太阳阴影全关、只用烘焙好的光照打底，抗锯齿关、分辨率降到一半、雾关、草减半。Intel 核显的机器启动自动进这一档，画面糙一点，但能打开、能操作、能看清楼和路
           - Mac dmg：恢复执行位并临时签名，挂载后能直接打开（仍会弹 Gatekeeper，右键打开即可）
@@ -93,9 +98,22 @@ jobs:
           - 请在真机 Mac 上挂载 dmg、打开 .app 一次
           - 核显帧率请在评委同档机器上实测（本地与 runner 均无核显，无实测数字；perf.log 里有帧率）
           NOTES_EOF
-          sed -i "s/__TAG_DATE__/$TAG_DATE/g; s/__EXE_SIZE__/${{ inputs.exe_size }}/g; s/__EXE_MB__/$EXE_MB/g; s/__EXE_SHA__/${{ inputs.exe_sha256 }}/g" release-notes.md
-          gh release create "${{ inputs.tag }}" \
-            --repo ryc2077/campus-vpp-demo \
-            --title "校园虚拟电厂 Demo — Windows exe（$TAG_DATE）" \
-            --notes-file release-notes.md \
-            exe-pkg/campus-vpp-demo.exe
+          sed -i "s/__TAG_DATE__/$TAG_DATE/g; s/__EXE_SIZE__/${{ inputs.exe_size }}/g; s/__EXE_MB__/$EXE_MB/g; s/__EXE_SHA__/${{ inputs.exe_sha256 }}/g; s/__EXPORT_RUN__/${{ inputs.run_id }}/g" release-notes.md
+          # v2026.12.07-perf 已存在：只换 exe 并更新说明，不开新 tag（现有链接不变）；
+          # 不存在才新建 release。
+          if gh release view "${{ inputs.tag }}" --repo ryc2077/campus-vpp-demo >/dev/null 2>&1; then
+            echo "release ${{ inputs.tag }} exists: replacing exe with --clobber and updating notes"
+            gh release upload "${{ inputs.tag }}" \
+              --repo ryc2077/campus-vpp-demo \
+              --clobber \
+              exe-pkg/campus-vpp-demo.exe
+            gh release edit "${{ inputs.tag }}" \
+              --repo ryc2077/campus-vpp-demo \
+              --notes-file release-notes.md
+          else
+            gh release create "${{ inputs.tag }}" \
+              --repo ryc2077/campus-vpp-demo \
+              --title "校园虚拟电厂 Demo — Windows exe（$TAG_DATE）" \
+              --notes-file release-notes.md \
+              exe-pkg/campus-vpp-demo.exe
+          fi

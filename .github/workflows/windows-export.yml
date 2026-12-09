@@ -94,6 +94,19 @@ jobs:
         timeout-minutes: 10
         run: ~/godot-cache/Godot_v4.4-stable_linux.x86_64 --headless --path . -s tools/verify_fixes.gd
 
+      - name: Switch Windows export to GL Compatibility renderer
+        # Windows 灰屏修复（2026-12-09）：Forward+/D3D12 下窗口消息泵被饿死，
+        # 全新 runner 上零参数连续 5 分钟 Responding=False；--rendering-driver
+        # opengl3 绕过（3/4 点响应）。照 Mac 线同款修法改走 GL Compatibility。
+        # verify 常红会跳过后续步骤，所以必须 if: always()。
+        # 只改 workflow 内副本，不动仓库 project.godot（保持 forward_plus 默认）。
+        if: always()
+        run: |
+          grep '^renderer/rendering_method=' project.godot
+          sed -i 's|^renderer/rendering_method="forward_plus"$|renderer/rendering_method="gl_compatibility"|' project.godot
+          grep '^renderer/rendering_method=' project.godot
+          test "$(grep '^renderer/rendering_method=' project.godot)" = 'renderer/rendering_method="gl_compatibility"'
+
       - name: Export Windows (single exe, pck embedded)
         # verify 仍可能红在 7 个真实项上（预期内）；exe 照样要出，验收以 exe 为准
         if: always()
