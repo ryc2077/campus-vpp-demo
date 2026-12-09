@@ -80,7 +80,7 @@ func _ready() -> void:
 		_quality_btn.add_theme_font_override("font", font)
 	for t in _quality_wide:
 		_quality_btn.add_item(t)
-	UITokens.style_solid_button(_quality_btn)
+	UITokens.style_option_button(_quality_btn)
 	get_node("TopBar/HBox").add_child(_quality_btn)
 	_springs.attach(_quality_btn)
 	_quality_btn.item_selected.connect(func(idx: int) -> void:
