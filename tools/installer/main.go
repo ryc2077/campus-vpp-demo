@@ -352,7 +352,7 @@ func downloadOnce(url, dest string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), downloadAttemptTimeout)
 	defer cancel()
 
-	segSize := (pckSize + downloadSegments - 1) / downloadSegments
+	segSize := int64((pckSize + downloadSegments - 1) / downloadSegments)
 	etag, size, acceptRanges, herr := headPCK(url)
 
 	// 1. 校验断点：sidecar 必须存在且与服务器一致，否则删掉旧断点从头下。
@@ -460,7 +460,7 @@ func downloadOnce(url, dest string) error {
 // downloadMulti 用 downloadSegments 个并行 Range 请求下载 tmp，
 // done 里为 true 的分段跳过（断点续传）；每完成一段就更新 sidecar。
 func downloadMulti(ctx context.Context, url, tmp, metaPath, etag string, done []bool) error {
-	segSize := (pckSize + downloadSegments - 1) / downloadSegments
+	segSize := int64((pckSize + downloadSegments - 1) / downloadSegments)
 	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE, 0o666)
 	if err != nil {
 		return err
