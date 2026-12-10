@@ -1902,8 +1902,9 @@ func _process(_delta: float) -> bool:
 		_qs19.apply_tier(_vp19, _sun19, "balanced")
 		_chk("画质：恢复均衡档后 MSAA=4x", _vp19.msaa_3d == 2, str(_vp19.msaa_3d))
 		_chk("画质：恢复均衡档后太阳阴影开", _sun19.shadow_enabled, str(_sun19.shadow_enabled))
-		# 草 MultiMesh：本体存在、实例数=原草数（≥12000，一棵不许少）、
-		# 原节点全部隐藏且阴影关、本体阴影关。
+		# 草 MultiMesh：本体存在、实例数=原草数 − B5 滤掉数（≥12000，一棵不许少；
+		# B5 故意滤掉停车场沥青面上的草，mm = orig − grass_b5_filtered，
+		# 不是转换丢草）、原节点全部隐藏且阴影关、本体阴影关。
 		var _grass_root19 := _main.get_node_or_null("Campus/OverviewGrassGLB")
 		var _mmi19 := _main.get_node_or_null("Campus/OverviewGrassGLB/OverviewGrassMultiMesh") as MultiMeshInstance3D
 		var _grass_n19 := 0
@@ -1930,7 +1931,7 @@ func _process(_delta: float) -> bool:
 		if _mmi19 != null and _mmi19.multimesh != null:
 			_mm_n19 = _mmi19.multimesh.instance_count
 		_chk("草 MultiMesh：本体存在", _mmi19 != null, str(_mmi19))
-		_chk("草 MultiMesh：实例数=原草数（≥12000）", _mm_n19 == _grass_n19 and _grass_n19 >= 12000, "mm=" + str(_mm_n19) + " orig=" + str(_grass_n19))
+		_chk("草 MultiMesh：实例数=原草数 − B5 滤掉数（≥12000）", _mm_n19 == _grass_n19 - int(_main.campus.grass_b5_filtered) and _grass_n19 >= 12000, "mm=" + str(_mm_n19) + " orig=" + str(_grass_n19) + " b5_filtered=" + str(_main.campus.grass_b5_filtered))
 		_chk("草 MultiMesh：原草节点全部隐藏", _grass_hidden19, "")
 		_chk("草 MultiMesh：原草节点阴影全关", _grass_shadow_off19, "")
 		_chk("草 MultiMesh：本体阴影关", _mmi19 != null and _mmi19.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, "")

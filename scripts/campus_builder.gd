@@ -552,6 +552,7 @@ func _load_scene_glbs() -> void:
 ## 原节点只隐藏不删除：verify phase 17 的草株计数口径（不查 visible）不受影响。
 var grass_multimesh: MultiMeshInstance3D = null # 草 MultiMesh 本体（转换成功时）
 var grass_count := 0 # MultiMesh 实例数（应等于原草 MeshInstance3D 数，12,862）
+var grass_b5_filtered := 0 # B5 滤掉的停车场沥青面草丛数（verify 用：mm = 原草数 − 该数）
 
 func _convert_grass_to_multimesh(grass_root: Node3D) -> void:
 	var instances: Array[MeshInstance3D] = []
@@ -562,8 +563,9 @@ func _convert_grass_to_multimesh(grass_root: Node3D) -> void:
 	# B5（2026-12-10）：充电区停车场沥青面上的草丛须排除——停车场是铺装，
 	# 草长在车位内/压路缘线是布放错误。按全局 (x,z) 过滤停车场矩形
 	# x[30,62]、z[64,88]（充电区 target_box x[24,64]、z[56,96] 内收，
-	# 盖住篷下车位与行车道，留出四周草坪边缘）。被滤的只不进 MultiMesh，
-	# 原 MeshInstance3D 仍由下面统一隐藏，不留双份。
+	# 盖住篷下车位与行车道，留出四周草坪边缘）。被滤的不进 MultiMesh，
+	# 但原 MeshInstance3D 也要一并隐藏 + 关阴影（否则仍以单节点渲染在沥青面上）。
+	var all_instances: Array[MeshInstance3D] = instances.duplicate()
 	var kept: Array[MeshInstance3D] = []
 	var dropped := 0
 	for inst in instances:
@@ -572,6 +574,7 @@ func _convert_grass_to_multimesh(grass_root: Node3D) -> void:
 			dropped += 1
 			continue
 		kept.append(inst)
+	grass_b5_filtered = dropped
 	if dropped > 0:
 		print("[Campus] 草 MultiMesh 化：停车场沥青面滤掉 %d 丛" % dropped)
 	instances = kept
@@ -598,12 +601,14 @@ func _convert_grass_to_multimesh(grass_root: Node3D) -> void:
 	mmi.multimesh = mm
 	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	grass_root.add_child(mmi)
-	for inst in instances:
+	# 原节点全部隐藏 + 关阴影（含 B5 滤掉的——它们不进 MultiMesh，但不藏
+	# 起来仍以单节点渲染在沥青面上；verify 查的就是全部原节点）。
+	for inst in all_instances:
 		inst.visible = false
 		inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	grass_multimesh = mmi
 	grass_count = instances.size()
-	print("[Campus] 草 MultiMesh 化：", grass_count, " 丛（原 ", instances.size(), " 个 MeshInstance3D 已隐藏，草阴影已关）")
+	print("[Campus] 草 MultiMesh 化：", grass_count, " 丛（原 ", all_instances.size(), " 个 MeshInstance3D 已隐藏，草阴影已关）")
 
 func _collect_grass_instances(node: Node, out: Array[MeshInstance3D]) -> void:
 	for child in node.get_children():
