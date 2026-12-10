@@ -166,6 +166,13 @@ func _process(delta: float) -> void:
 	position = pos
 	look_at(target, Vector3.UP)
 
+func _notification(what: int) -> void:
+	# _dragging 滞留防护（shots3 教训）：合成输入丢抬起、或窗口失焦时，
+	# _dragging 一直为真，随后 SetCursorPos 移位会被当成拖动（相机转约 23°）。
+	# 失焦即清；正常拖动不受影响（焦点在时不触发）。
+	if what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
+		_dragging = false
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
@@ -185,6 +192,11 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventMouseMotion:
 		var mm := event as InputEventMouseMotion
 		if _dragging:
+			# 按键状态校验：抬起事件丢了时 _dragging 滞留，须以实际按键为准；
+			# 左键已松开就不是拖动，清旗标、不转相机。
+			if not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+				_dragging = false
+				return
 			var d: Vector2 = mm.position - _last_pointer
 			_last_pointer = mm.position
 			az -= d.x * 0.006

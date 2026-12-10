@@ -559,6 +559,25 @@ func _convert_grass_to_multimesh(grass_root: Node3D) -> void:
 	if instances.is_empty():
 		print("[Campus] 草 MultiMesh 化跳过：草根下无草实例")
 		return
+	# B5（2026-12-10）：充电区停车场沥青面上的草丛须排除——停车场是铺装，
+	# 草长在车位内/压路缘线是布放错误。按全局 (x,z) 过滤停车场矩形
+	# x[30,62]、z[64,88]（充电区 target_box x[24,64]、z[56,96] 内收，
+	# 盖住篷下车位与行车道，留出四周草坪边缘）。被滤的只不进 MultiMesh，
+	# 原 MeshInstance3D 仍由下面统一隐藏，不留双份。
+	var kept: Array[MeshInstance3D] = []
+	var dropped := 0
+	for inst in instances:
+		var gp: Vector3 = inst.global_position
+		if gp.x >= 30.0 and gp.x <= 62.0 and gp.z >= 64.0 and gp.z <= 88.0:
+			dropped += 1
+			continue
+		kept.append(inst)
+	if dropped > 0:
+		print("[Campus] 草 MultiMesh 化：停车场沥青面滤掉 %d 丛" % dropped)
+	instances = kept
+	if instances.is_empty():
+		print("[Campus] 草 MultiMesh 化跳过：过滤后无草实例")
+		return
 	var mesh := instances[0].mesh
 	if mesh == null:
 		print("[Campus] 草 MultiMesh 化跳过：草 mesh 为空")

@@ -70,7 +70,9 @@ func _draw() -> void:
 		var mp: Vector2 = _to_map(mid) + _label_off[int(c["line"])]
 		var info: Dictionary = _info_fn.call(int(c["line"]), _st) if _info_fn.is_valid() else {}
 		var kw := String(info.get("kw_short", ""))
-		var label: String = str(int(c["line"]) + 1) + " " + kw
+		# P3（2026-12-10）：序号与功率之间只隔一个空格，12px 下「1 269 kW」
+		# 会被读成 1.269 kW；加「号」分隔，写成「1号 269 kW」。
+		var label: String = str(int(c["line"]) + 1) + "号 " + kw
 		draw_circle(mp + Vector2(-8, -4), 5.0, c["color"])
 		draw_string(font, mp + Vector2(0, 0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color.WHITE)
 	# 端点短名：只标分散的三处（光伏/电网/充电桩）。储能与配电房两端点在图上
