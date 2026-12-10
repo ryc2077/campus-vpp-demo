@@ -789,11 +789,11 @@ func _process(_delta: float) -> bool:
 			_chk("04-charge ABC 打开：充电区标签藏掉（在 ABC 矩形里，ABC 加宽后左缘 588）", not _label_visible(_labels_ab, "充电区"), "visible=" + str(_label_visible(_labels_ab, "充电区")))
 			var _band_ab: Array = _labels_band_detail(_labels_ab)
 			_chk("04-charge ABC 打开：屏内标签渲染中心都不进顶栏/场景栏（90≤y≤642）", bool(_band_ab[0]), String(_band_ab[1]))
-			# ---- 16 双开溢出修补：场景面板内容包进 SPScroll（滚动方案）----
+			# ---- 16 双开溢出修补：场景面板内容包进 SPMain/SPScroll（滚动方案）----
 			# 根因：双开时 layout_panels 只给场景面板 192px 锚高（顶 452、底 644），
 			# 但充电面板内容最小高约 500px；Control 的 rect 会被内容最小高撑大，
 			# 面板背景与行一直画到视口底边之外，「车辆 3」行被截、导航「配电房」
-			# 被半遮。修后面板 rect 就是 452–644，超出的内容在 SPScroll 里滚，
+			# 被半遮。修后面板 rect 就是 452–644，超出的内容在 SPMain/SPScroll 里滚，
 			# 不再撑大面板；单开排版一行未动（内容未超高时不出现滚动条）。
 			# 本轮底缘 -84→-76（底 636→644）：字号 18px 后“车辆 1”行底正好压在
 			# 旧底缘上被切一半，多 8px 才能完整露出；折叠口最终由 snap 收到行边界。
@@ -805,10 +805,10 @@ func _process(_delta: float) -> bool:
 			var _s7: Vector2 = _sp7.scale
 			_chk("16 双开：场景面板 rect 顶 452 / 底 644（不被内容最小高撑大，进场缩放已折算）", absf(_r7.position.y - 452.0) < 1.5 and absf(_r7.size.y - 192.0 * _s7.y) < 1.5 and absf(_r7.size.x - 400.0 * _s7.x) < 1.5, str(_r7) + " scale=" + str(_s7))
 			_chk("16 双开：场景面板底边在场景栏顶 652 之上（不盖底部导航）", _r7.end.y < 652.0, str(_r7))
-			var _sc7 = _sp7.get_node_or_null("SPScroll") as ScrollContainer
-			var _vb7 = _sp7.get_node_or_null("SPScroll/VBox") as VBoxContainer
+			var _sc7 = _sp7.get_node_or_null("SPMain/SPScroll") as ScrollContainer
+			var _vb7 = _sp7.get_node_or_null("SPMain/SPScroll/VBox") as VBoxContainer
 			var _vb7_min := _vb7.get_combined_minimum_size().y if _vb7 != null else -1.0
-			_chk("16 双开：SPScroll 在场且内容高于面板（可滚动）", _sc7 != null and _vb7 != null and _vb7_min > _r7.size.y, "vbox_min=" + str(_vb7_min) + " panel_h=" + str(_r7.size.y))
+			_chk("16 双开：SPMain/SPScroll 在场且内容高于面板（可滚动）", _sc7 != null and _vb7 != null and _vb7_min > _r7.size.y, "vbox_min=" + str(_vb7_min) + " panel_h=" + str(_r7.size.y))
 			# 「车辆 3」行滚到底可见：滚到最大时该行底边仍在面板底边之上、顶边
 			# 在面板顶边之下（纯算术，不依赖下一帧排版：子节点随 scroll 上移恰好一个 scroll 值）。
 			var _row7: Control = null
@@ -831,9 +831,9 @@ func _process(_delta: float) -> bool:
 			# 同步调一次 _apply_fold_snap（deferred 版 0.35s 后才跑，phase 7 量时未必已跑）；
 			# 用它返回的收底后可见高作折叠口（同帧读 scroll.size 可能还是旧值）。
 			var _snap7 := float(_sp7.call("_apply_fold_snap"))
-			var _sc7b = _sp7.get_node_or_null("SPScroll") as ScrollContainer
-			var _vb7b = _sp7.get_node_or_null("SPScroll/VBox") as VBoxContainer
-			var _live7b = _sp7.get_node_or_null("SPScroll/VBox/SPLive") as VBoxContainer
+			var _sc7b = _sp7.get_node_or_null("SPMain/SPScroll") as ScrollContainer
+			var _vb7b = _sp7.get_node_or_null("SPMain/SPScroll/VBox") as VBoxContainer
+			var _live7b = _sp7.get_node_or_null("SPMain/SPScroll/VBox/SPLive") as VBoxContainer
 			var _r7b: Rect2 = _sp7.get_global_rect()
 			var _vis7b: float = _snap7 if _snap7 > 0.0 else (_sc7b.size.y if _sc7b != null else -1.0)
 			var _cut7 := 0
@@ -1852,7 +1852,7 @@ func _process(_delta: float) -> bool:
 		_ug.island = false
 		# 信息卡：点储能井盖（线路 ②）出卡，标题含“储能柜”；关闭后面板隐藏。
 		_main.call("show_line_card", 1)
-		var _card_title := (_main.get_node("UI/ScenePanel/SPScroll/VBox/SPTitleRow/SPTitle") as Label).text
+		var _card_title := (_main.get_node("UI/ScenePanel/SPMain/SPScroll/VBox/SPTitleRow/SPTitle") as Label).text
 		_chk("地下模式：信息卡打开（面板可见、标题含储能柜）", _main.get_node("UI/ScenePanel").visible and _card_title.contains("储能柜"), _card_title)
 		_main.call("_hide_line_card")
 		_chk("地下模式：信息卡关闭后面板隐藏", not _main.get_node("UI/ScenePanel").visible, "")
@@ -1968,7 +1968,7 @@ func _process(_delta: float) -> bool:
 	_chk("HintLabel 深色 #1e293b", _col(_label_color(hint)) == "#1e293b", _col(_label_color(hint)))
 	_chk("HintLabel 有白描边", hint.get_theme_color("font_outline_color").a > 0.5 and hint.get_theme_constant("outline_size") >= 4, "outline=" + str(hint.get_theme_constant("outline_size")))
 	# ---- 面板标题 ----
-	var sp_title := _main.get_node("UI/ScenePanel/SPScroll/VBox/SPTitleRow/SPTitle") as Label
+	var sp_title := _main.get_node("UI/ScenePanel/SPMain/SPScroll/VBox/SPTitleRow/SPTitle") as Label
 	_chk("SPTitle 深色 #0f172a", _col(_label_color(sp_title)) == "#0f172a", _col(_label_color(sp_title)))
 	var abc_title := _main.get_node("UI/ABCPanel/VBox/ABCTitle") as Label
 	_chk("ABCTitle 深色 #0f172a", _col(_label_color(abc_title)) == "#0f172a", _col(_label_color(abc_title)))
@@ -1978,7 +1978,7 @@ func _process(_delta: float) -> bool:
 	# ---- 场景面板数值列（调 set_live 生成一行再查） ----
 	var panel = _main.get_node("UI/ScenePanel")
 	panel.call("set_live", [["储能 SOC", "56% · 215 kWh"]], [])
-	var live_box = _main.get_node("UI/ScenePanel/SPScroll/VBox/SPLive")
+	var live_box = _main.get_node("UI/ScenePanel/SPMain/SPScroll/VBox/SPLive")
 	var row = live_box.get_child(0)
 	var vlab := row.get_child(1) as Label
 	_chk("面板数值列深色 #1e293b", _col(_label_color(vlab)) == "#1e293b", _col(_label_color(vlab)))
@@ -2692,13 +2692,13 @@ func _process(_delta: float) -> bool:
 	var _sp = _main.get_node("UI/ScenePanel")
 	_sp.call("set_shell_open", true)
 	var _shell_txt := ""
-	for _c in (_sp.get_node("SPScroll/VBox/SPExtra") as HBoxContainer).get_children():
+	for _c in (_sp.get_node("SPMain/SPScroll/VBox/SPExtra") as HBoxContainer).get_children():
 		if _c is Button:
 			_shell_txt = (_c as Button).text
 	_chk("储能面板：自动开壳后开关文案为“开”", _shell_txt == "外壳半透明：开", _shell_txt)
 	_sp.call("set_shell_open", false)
 	_shell_txt = ""
-	for _c in (_sp.get_node("SPScroll/VBox/SPExtra") as HBoxContainer).get_children():
+	for _c in (_sp.get_node("SPMain/SPScroll/VBox/SPExtra") as HBoxContainer).get_children():
 		if _c is Button:
 			_shell_txt = (_c as Button).text
 	_chk("储能面板：set_shell_open(false) 后文案为“关”", _shell_txt == "外壳半透明：关", _shell_txt)
@@ -2711,7 +2711,7 @@ func _process(_delta: float) -> bool:
 	_chk("SOC 56% 时 _soc_color 为绿 #1d9e63（不再判红）", _col(_main.call("_soc_color", 0.56)) == "#1d9e63", _col(_main.call("_soc_color", 0.56)))
 	_main.active_scene = "storage"
 	_main.call("_refresh_panel")
-	var _live = _main.get_node("UI/ScenePanel/SPScroll/VBox/SPLive")
+	var _live = _main.get_node("UI/ScenePanel/SPMain/SPScroll/VBox/SPLive")
 	var _pbar: ProgressBar = null
 	var _pbar_n := 0
 	var _resv_lab: Label = null

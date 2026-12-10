@@ -39,23 +39,23 @@ var _shell_btn: Button # 储能外壳开关按钮：进场自动开壳时 main.g
 
 func _ready() -> void:
 	custom_minimum_size = Vector2(370, 0)
-	title_label = $SPScroll/VBox/SPTitleRow/SPTitle
-	extra_box = $SPScroll/VBox/SPExtra
-	live_box = $SPScroll/VBox/SPLive
-	chart = $SPScroll/VBox/SPChart
-	min_btn = $SPScroll/VBox/SPTitleRow/SPMinBtn
-	_back_btn = $SPScroll/VBox/SPBack
+	title_label = $SPMain/SPScroll/VBox/SPTitleRow/SPTitle
+	extra_box = $SPMain/SPScroll/VBox/SPExtra
+	live_box = $SPMain/SPScroll/VBox/SPLive
+	chart = $SPMain/SPScroll/VBox/SPChart
+	min_btn = $SPMain/SPScroll/VBox/SPTitleRow/SPMinBtn
+	_back_btn = $SPMain/SPBack
 	# 面板按钮与顶栏按钮共用 UITokens 一套 token（P2-4），不再用默认主题样式。
 	UITokens.style_solid_button(min_btn)
-	UITokens.style_solid_button($SPScroll/VBox/SPBack)
+	UITokens.style_solid_button($SPMain/SPBack)
 	min_btn.pressed.connect(_on_min_pressed)
-	$SPScroll/VBox/SPBack.pressed.connect(func() -> void: back_pressed.emit())
+	$SPMain/SPBack.pressed.connect(func() -> void: back_pressed.emit())
 	_springs.attach(min_btn)
-	_springs.attach($SPScroll/VBox/SPBack)
+	_springs.attach($SPMain/SPBack)
 	# 图表操作条（SPChartBar）：放大/缩小、收起/展开。窄屏下放大不可用。
-	_chart_bar = $SPScroll/VBox/SPChartBar
-	_zoom_btn = $SPScroll/VBox/SPChartBar/SPChartZoomBtn
-	_collapse_btn = $SPScroll/VBox/SPChartBar/SPChartCollapseBtn
+	_chart_bar = $SPMain/SPScroll/VBox/SPChartBar
+	_zoom_btn = $SPMain/SPScroll/VBox/SPChartBar/SPChartZoomBtn
+	_collapse_btn = $SPMain/SPScroll/VBox/SPChartBar/SPChartCollapseBtn
 	UITokens.style_solid_button(_zoom_btn)
 	UITokens.style_solid_button(_collapse_btn)
 	_zoom_btn.pressed.connect(func() -> void: set_chart_large(not _chart_large))
@@ -67,9 +67,11 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	_springs.tick(delta)
 
-## 图表尺寸三态：正常（面板 400px 宽、图表 380×240，约占 1280×720 页面的 1/4
-## 高度方向）/ 放大（面板 688px 宽、图表 640×400，约占页面 28% 宽）/ 收起（图表隐藏，
-## 只留操作条）。窄屏（<672px）强制回正常尺寸、放大按钮不可用。
+## 图表尺寸三态：正常（面板 400px 宽、图表 360×180）/ 放大（面板 688px 宽、
+## 图表 640×360）/ 收起（图表隐藏，只留操作条）。窄屏（<672px）强制回正常
+## 尺寸、放大按钮不可用。高取 180/360：放大态 X 轴标签须留在滚动视口内
+## （640×400 时标签被面板底边切掉约一半，B3）；正常态 180 配合面板底
+## 620→640，让教室/配电房内容不溢出、储能/充电少滚。
 func _apply_chart_size() -> void:
 	var narrow := false
 	if is_inside_tree():
@@ -88,14 +90,14 @@ func _apply_chart_size() -> void:
 	if _chart_large:
 		offset_left = -700.0
 		custom_minimum_size = Vector2(660, 0)
-		chart.custom_minimum_size = Vector2(640, 400)
+		chart.custom_minimum_size = Vector2(640, 360)
 	else:
 		offset_left = -412.0
 		custom_minimum_size = Vector2(370, 0)
 		# 图表宽 360（不是 380）：面板布局宽 400，内容最小宽 = 图表宽 + 约 28px
 		# 面板 chrome（边距+滚动条）；380 会把内容最小宽撑到 408、面板被迫
-		# 408 宽（verify run 48352566854 的“16 双开”即此因）。高仍 240。
-		chart.custom_minimum_size = Vector2(360, 240)
+		# 408 宽（verify run 48352566854 的“16 双开”即此因）。高 180（原 240）。
+		chart.custom_minimum_size = Vector2(360, 180)
 	chart.visible = not _chart_collapsed and not _minimized
 
 func set_chart_large(large: bool) -> void:
@@ -148,7 +150,7 @@ func build(title: String, extra_kind: String, shell_open: bool) -> void:
 		_back_btn.text = "返回总览"
 	# 双开溢出修补（run 45297927902 的 16 图）：内容包进 SPScroll 后，换场景
 	# 回到顶部；set_live() 每 400ms 重建行，不在这里复位，免得用户滚不动。
-	($SPScroll as ScrollContainer).scroll_vertical = 0
+	($SPMain/SPScroll as ScrollContainer).scroll_vertical = 0
 	_play_enter()
 	for c in extra_box.get_children():
 		c.queue_free()
@@ -197,7 +199,7 @@ func build(title: String, extra_kind: String, shell_open: bool) -> void:
 ## 图表藏起、返回按钮改“关闭”。main.gd 的 back_pressed 收到后只关卡、不退场景。
 func show_info(title: String, rows: Array) -> void:
 	title_label.text = title
-	($SPScroll as ScrollContainer).scroll_vertical = 0
+	($SPMain/SPScroll as ScrollContainer).scroll_vertical = 0
 	_play_enter()
 	for c in extra_box.get_children():
 		c.queue_free()
@@ -250,6 +252,11 @@ func set_live(rows: Array, bars: Array = []) -> void:
 		v.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		h.add_child(k)
 		h.add_child(v)
+		# 面板右缘垫 8px：值列右对齐时末字贴滚动条/面板右缘（配电房
+		# 「运行模式」行与滚动条只剩约 3px），留白后不再贴边。
+		var _sp := Control.new()
+		_sp.custom_minimum_size = Vector2(8, 0)
+		h.add_child(_sp)
 		live_box.add_child(h)
 	for b in bars:
 		var bar := ProgressBar.new()
@@ -315,9 +322,9 @@ func _snap_fold_deferred(token: int) -> void:
 ## 完整叶子行的位置。返回收底后的 scroll 可见高（未收底返回 -1）。
 func _apply_fold_snap() -> float:
 	if anchor_bottom < 0.5 or not visible:
-		return -1.0 # 非双开态（单面板底固定 620），不动
-	var scroll := $SPScroll as ScrollContainer
-	var vbox := $SPScroll/VBox as VBoxContainer
+		return -1.0 # 非双开态（单面板底固定 640），不动
+	var scroll := $SPMain/SPScroll as ScrollContainer
+	var vbox := $SPMain/SPScroll/VBox as VBoxContainer
 	if scroll == null or vbox == null:
 		return -1.0
 	scroll.scroll_vertical = 0

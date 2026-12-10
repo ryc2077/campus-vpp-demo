@@ -49,6 +49,7 @@ static func style_glass_button(b: Button) -> void:
 	b.add_theme_color_override("font_color", FONT_DARK)
 	b.add_theme_color_override("font_hover_color", FONT_TITLE)
 	b.add_theme_color_override("font_pressed_color", Color.WHITE)
+	b.add_theme_color_override("font_focus_color", FONT_DARK)
 	b.add_theme_font_size_override("font_size", BTN_FONT_SIZE)
 
 
@@ -66,6 +67,7 @@ static func style_glass_button_dark(b: Button) -> void:
 	b.add_theme_color_override("font_color", Color.WHITE)
 	b.add_theme_color_override("font_hover_color", Color.WHITE)
 	b.add_theme_color_override("font_pressed_color", Color.WHITE)
+	b.add_theme_color_override("font_focus_color", Color.WHITE)
 	b.add_theme_color_override("font_outline_color", Color("#0f172a"))
 	b.add_theme_constant_override("outline_size", 4)
 	b.add_theme_font_size_override("font_size", BTN_FONT_SIZE)
@@ -82,6 +84,7 @@ static func style_solid_button(b: Button) -> void:
 	b.add_theme_color_override("font_hover_color", FONT_TITLE)
 	b.add_theme_color_override("font_pressed_color", Color.WHITE)
 	b.add_theme_color_override("font_disabled_color", FONT_MID)
+	b.add_theme_color_override("font_focus_color", FONT_DARK)
 	b.add_theme_font_size_override("font_size", BTN_FONT_SIZE)
 
 

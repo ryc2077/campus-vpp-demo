@@ -58,7 +58,10 @@ func _x_ticks(w: float) -> Array:
 func _legend_item(font: Font, x: float, y: float, text: String, col: Color) -> float:
 	draw_rect(Rect2(x, y - 9, 10, 10), col)
 	draw_string(font, Vector2(x + 14, y), text, HORIZONTAL_ALIGNMENT_LEFT, -1, LABEL_SIZE, TEXT_COL)
-	return x + 14.0 + float(text.length()) * 7.5 + 14.0
+	# B4：实测字宽——中文全宽字约 13px/字，旧的 length()*7.5 是拉丁文估算；
+	# 「拉闸（虚线）」6 字估 45px、实约 78px，下一项色块早 33px 落下压住「线）」。
+	var tw := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, LABEL_SIZE).x
+	return x + 14.0 + tw + 14.0
 
 func _draw_dashed_series(arr: Array, x_of: Callable, y_of: Callable, col: Color, width: float, dash_len: float = 6.0, gap_len: float = 4.0) -> void:
 	# 沿折线走虚线：dash 实、gap 空，按线段长度切分
