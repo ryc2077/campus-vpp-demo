@@ -28,11 +28,11 @@ on:
       pck_size:
         description: "Expected .pck size in bytes"
         required: true
-        default: "142088848"
+        default: "142900768"
       pck_sha256:
         description: "Expected .pck SHA-256"
         required: true
-        default: "ac44643638b1d46b3a8b4493adae410322bec97cd22fe6c966ae2878c0e75aa5"
+        default: "ba9425a6f7ca4c44e32c379893d6d1130790987dbe0936449843d74f6741a837"
 
 jobs:
   upload-pck:

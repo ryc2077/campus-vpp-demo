@@ -74,15 +74,15 @@ jobs:
           $pckHash = (Get-FileHash $pck -Algorithm SHA256).Hash
           $pckHash2 = (Get-FileHash $pck -Algorithm SHA256).Hash
           $diag = @(
-            "pck size: $($pckItem.Length) (expected 142088848)"
+            "pck size: $($pckItem.Length) (expected 142900768)"
             "pck last write (UTC): $($pckItem.LastWriteTimeUtc.ToString('o'))"
             "pck sha256 (1st): $pckHash"
             "pck sha256 (2nd): $pckHash2"
-            "expected: AC44643638B1D46B3A8B4493ADAE410322BEC97CD22FE6C966AE2878C0E75AA5"
+            "expected: BA9425A6F7CA4C44E32C379893D6D1130790987DBE0936449843D74F6741A837"
           )
           $diag | Out-File -FilePath verify-diag.txt -Encoding utf8
           $diag | ForEach-Object { Write-Output $_ }
-          if ($pckHash -ne "AC44643638B1D46B3A8B4493ADAE410322BEC97CD22FE6C966AE2878C0E75AA5") { throw "pck SHA mismatch" }
+          if ($pckHash -ne "BA9425A6F7CA4C44E32C379893D6D1130790987DBE0936449843D74F6741A837") { throw "pck SHA mismatch" }
           $exeHash = (Get-FileHash $exe -Algorithm SHA256).Hash
           Write-Output "exe sha256: $exeHash"
           if ($exeHash -ne "A5DEA8DA15B9CD79872CF50CE28143F35A78E664D047519A06047491088356D3") { throw "exe SHA mismatch" }
