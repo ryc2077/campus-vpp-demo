@@ -48,8 +48,8 @@ const (
 	// 资源包下载地址：Cloudflare R2 自定义域名直链（桶 vpp，公开读）。
 	pckURL = "https://vpp.2050.de5.net/campus-vpp-demo.pck"
 	// 资源包期望值（v2026.12.07-perf 的 .pck，2026-12-10 实测）。
-	pckSHA256 = "c9ce4e6ce4045b8a2ce74a05eeef5c06075e580fbe7f449d57d193c1b342bd16"
-	pckSize   = 142086736
+	pckSHA256 = "ac44643638b1d46b3a8b4493adae410322bec97cd22fe6c966ae2878c0e75aa5"
+	pckSize   = 142088848
 	// 引擎模板期望值（exe 前 97,496,576 字节，commit ca639d10）。
 	templateSHA256 = "a5dea8da15b9cd79872cf50ce28143f35a78e664d047519a06047491088356d3"
 

@@ -11,9 +11,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag that already exists (e.g. v2026.12.06-slim)"
+        description: "Release tag that already exists (e.g. v2026.12.07-perf)"
         required: true
-        default: "v2026.12.06-slim"
+        default: "v2026.12.07-perf"
 
 jobs:
   build-installer:
