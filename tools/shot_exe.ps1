@@ -65,10 +65,16 @@ while ($true) {
   if (-not $p) { throw "exe exited early" }
   if ($p.MainWindowHandle -ne 0) { break }
   if ((Get-Date) -gt $deadline) { Write-Output "WARN: no main window after 90s, continuing anyway"; break }
-  Start-Sleep -Seconds 5
+  Start-Sleep -Seconds 1
 }
 $p = Get-Process -Id $proc.Id
 Write-Output "MainWindowTitle='$($p.MainWindowTitle)' HasExited=$($p.HasExited)"
+# Boot splash check: the engine shows the boot splash while the .pck loads.
+# Capture it in the first seconds (it is gone by the 150s overview shot).
+for ($t = 0; $t -le 6; $t += 2) {
+  Save-Screenshot (Join-Path $OutDir ("00-splash-{0}s.png" -f $t))
+  if ($t -lt 6) { Start-Sleep -Seconds 2 }
+}
 Write-Output "Waiting $WaitSeconds s for the overview scene to load..."
 Start-Sleep -Seconds $WaitSeconds
 $p = Get-Process -Id $proc.Id -ErrorAction SilentlyContinue

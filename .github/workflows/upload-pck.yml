@@ -57,7 +57,9 @@ jobs:
           test -f exe-pkg/campus-vpp-demo.exe
           EXE_SIZE=$(stat -c%s exe-pkg/campus-vpp-demo.exe)
           echo "exe size: $EXE_SIZE"
-          test "$EXE_SIZE" = "239585424"
+          # exe size is NOT hardcoded: it changes whenever .pck content changes
+          # (e.g. a splash image); the .pck size+SHA checks below are the real gate.
+          test "$EXE_SIZE" -gt 97496576
           # template = first 97,496,576 bytes (190423 x 512); the rest is the .pck
           dd if=exe-pkg/campus-vpp-demo.exe of=campus-vpp-demo.pck bs=512 skip=190423 status=none
           # .pck must start with the Godot 4 pack magic "GDPC"
