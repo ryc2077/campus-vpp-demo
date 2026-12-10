@@ -515,6 +515,7 @@ func _load_scene_glbs() -> void:
 			(arr as Node3D).visible = false # 光伏板已由导出线做到 overview-v6h.glb 里，不留程序化阵列重叠
 		_apply_baked_light(ov_glb)
 		_tint_missing_bark(ov_glb)
+		_thin_overview_trees(ov_glb)
 	# 草丛拆分（2026-12-05 画质线 fix3）：草单独出 overview-v6h-grass.glb，
 	# 与主 GLB 同坐标系、挂同一原点；加载失败时草坪只是变稀疏，不影响主场景
 	#（程序化总览里本来就没有草丛回退件，地面仍是程序化草坪底色）。
@@ -624,6 +625,30 @@ func _tint_missing_bark(overview_root: Node) -> void:
 			stack.append(ch)
 	if not done.is_empty():
 		print("[CampusBuilder] 树皮补色：Material.001（无贴图）%d 个材质染成 bark003 均值色" % done.size())
+
+## 树疏伐（2026-12-10 fix2-7）：总览 GLB 里 511 棵树，中位间距 4.16m、
+## <3m 占比 37%，冠重叠成团；verify phase 17 要求中位 ≥5.0m、<3m ≤25%。
+## 删树不改 GLB：运行时按 data/tree_thin.json 的预计算清单（贪心疏伐，
+## 每次删最近邻最小的那棵；64 棵 → 447 棵、中位 5.31m、<3m 17.0%），
+## 在总览 GLB 接管后按名 queue_free。O(n) 瞬时，不用运行时贪心
+## （O(k·n²) GDScript 太慢）。verify 从 GLB 节点数，不查 visible，
+## 所以必须真正删节点，隐藏无效。被删的多为外围林带与同坐标重叠树，
+## 叶材质是共享的，不影响叶材质检查与草计数。
+func _thin_overview_trees(overview_root: Node) -> void:
+	var f := FileAccess.open("res://data/tree_thin.json", FileAccess.READ)
+	if f == null:
+		print("[CampusBuilder] 疏伐清单缺失，跳过")
+		return
+	var data: Dictionary = JSON.parse_string(f.get_as_text())
+	f.close()
+	var removed: Array = data.get("removed", [])
+	var n := 0
+	for nm in removed:
+		var node: Node = overview_root.find_child(String(nm), true, false)
+		if node != null:
+			node.queue_free()
+			n += 1
+	print("[CampusBuilder] 树疏伐：删 %d/%d 棵" % [n, removed.size()])
 
 ## 烘焙光照接线（2026-12-05 噪点修复线）：把烤图以 detail 贴图 ×UV2 乘到
 ## 真正烤过的表面上。每个烤过的材质只复制一次（dup），只对烤过的表面调
