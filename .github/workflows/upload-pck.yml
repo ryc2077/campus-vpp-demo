@@ -28,11 +28,11 @@ on:
       pck_size:
         description: "Expected .pck size in bytes"
         required: true
-        default: "142086736"
+        default: "142088836"
       pck_sha256:
         description: "Expected .pck SHA-256"
         required: true
-        default: "c9ce4e6ce4045b8a2ce74a05eeef5c06075e580fbe7f449d57d193c1b342bd16"
+        default: "6680d1625aac3af15d55add423bebe0a32860fe26ee9dafc01cc3b18b75aca1e"
 
 jobs:
   upload-pck:
@@ -57,7 +57,7 @@ jobs:
           test -f exe-pkg/campus-vpp-demo.exe
           EXE_SIZE=$(stat -c%s exe-pkg/campus-vpp-demo.exe)
           echo "exe size: $EXE_SIZE"
-          test "$EXE_SIZE" = "239583312"
+          test "$EXE_SIZE" = "239585424"
           # template = first 97,496,576 bytes (190423 x 512); the rest is the .pck
           dd if=exe-pkg/campus-vpp-demo.exe of=campus-vpp-demo.pck bs=512 skip=190423 status=none
           # .pck must start with the Godot 4 pack magic "GDPC"
