@@ -167,10 +167,13 @@ const THERMO_FILL_FULL_H := 0.8
 var thermo_label: Label3D
 
 func _add_thermometer_glb() -> void:
-	# 西墙 x=-4.78，黑板占 z[-1.8,1.8]；温度计放 z=-2.7（黑板北侧），
+	# 西墙 x=-4.78，黑板占 z[-1.8,1.8]；温度计放 z=-2.4（黑板北侧），
 	# y=1.9，朝 +x（向室内）。底板 0.04 厚、中心 x=-4.78，背面正好贴墙面
 	# （黑板背面也在 -4.80），正面与黑板前沿齐平。
-	_add_thermometer(Vector3(-4.78, 1.9, -2.7), Vector3(1, 0, 0))
+	# z=-2.7→-2.4（2026-12-10 任务 2）：旧位读数 label 右缘屏上 x≈874，
+	# 超过面板左缘 868 被切约 6px；南移 0.3m 后 label 右缘约 834，离面板
+	# 34px。label 南缘在局部 z=-1.95，仍在黑板北缘（-1.8）以北 0.15m，不压黑板。
+	_add_thermometer(Vector3(-4.78, 1.9, -2.4), Vector3(1, 0, 0))
 
 func _add_thermometer(pos: Vector3, facing: Vector3) -> void:
 	var g := Node3D.new()
@@ -292,12 +295,15 @@ func _add_fill_light() -> void:
 	# 几乎吃不到直射光。顶上加两盏朝下的宽锥聚光（x=±2.4，天花板下 2.9m），
 	# 专照桌面与椅面；锥角 120°、能量 0.9、range 5m、无阴影，墙面只吃到
 	# 掠射光、不抬亮。
+	# 2026-12-10 任务 3：内景 +0.72m 抬升后灯在世界 y=3.62，没入二层板
+	# （底 3.34）被板挡住、桌面吃不到光；降到局部 y=2.45（世界 3.17，
+	# 板底之下），仍高于桌面 1.7m、锥角 120° 覆盖桌面，恢复照亮。
 	var di := 0
 	for lx in [-2.4, 2.4]:
 		var sp4 := SpotLight3D.new()
 		sp4.name = "FillSpotDown%d" % di
 		di += 1
-		sp4.position = Vector3(lx, 2.9, 0)
+		sp4.position = Vector3(lx, 2.45, 0)
 		sp4.rotation = Vector3(-PI / 2, 0, 0)
 		sp4.light_color = FILL_COLOR
 		sp4.light_energy = 0.9
