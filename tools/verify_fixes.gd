@@ -693,6 +693,13 @@ func _process(_delta: float) -> bool:
 			# 好学/屋顶光伏/立德/艺体馆），屏外可见 3 条（启方/操场 · 田径场/
 			# 明德），三者锚点投影均在画面外（启方 (3983,989)、操场 (-889,625)、
 			# 明德 (-386,2144)）。
+			# 2026-12-10 面板批：面板底 620→640（SPBack 固定页脚）后启方掉出
+			# 屏外可见——其钳制位在右缘 y636，候选盒 dy=0 为 y621–651；旧面板底
+			# 620 时盒底 621 刚好擦过面板底边而可见，新面板底 640 后盒与面板相交，
+			# 9 档 dy 上逃撞面板、下逃撞场景栏，全部撞上遂隐藏。屏上无变化：
+			# 启方 Label3D 的 x 从不折回（只折 y），渲染始终在 x=3983 屏外，
+			# 审计计的只是节点 visible 旗标。基线改为屏外可见 2 条
+			#（操场 · 田径场/明德），屏内仍 6 条。
 			var _fz_on := 0
 			for _d5 in _labels_fz.defs:
 				var _l5: Label3D = _d5["label"]
@@ -703,8 +710,9 @@ func _process(_delta: float) -> bool:
 					_fz_on += 1
 			var _fz_off: Array = _offscreen_visible_texts(_labels_fz)
 			# v6h 冻结帧：屏内 6 条（大美轩/大美轩南附楼/好学/屋顶光伏/立德/
-			# 艺体馆），屏外可见 3 条（启方/操场 · 田径场/明德）。
-			_chk("冻结帧审计：屏内可见 6 条、屏外可见 3 条（启方 / 操场 · 田径场 / 明德）", _fz_on == 6 and _fz_off == ["启方", "操场 · 田径场", "明德"], "onscreen=" + str(_fz_on) + " offscreen=" + str(_fz_off))
+			# 艺体馆），屏外可见 2 条（操场 · 田径场/明德；启方自面板底 620→640
+			# 起被面板守卫藏掉，见上，屏上无变化）。
+			_chk("冻结帧审计：屏内可见 6 条、屏外可见 2 条（操场 · 田径场 / 明德）", _fz_on == 6 and _fz_off == ["操场 · 田径场", "明德"], "onscreen=" + str(_fz_on) + " offscreen=" + str(_fz_off))
 			var _fz_ap_out := true
 			for _d6 in _labels_fz.defs:
 				if _fz_off.has(String(_d6["text"])):
