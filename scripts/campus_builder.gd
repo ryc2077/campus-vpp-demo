@@ -644,7 +644,12 @@ func _thin_overview_trees(overview_root: Node) -> void:
 	var removed: Array = data.get("removed", [])
 	var n := 0
 	for nm in removed:
-		var node: Node = overview_root.find_child(String(nm), true, false)
+		var name := String(nm)
+		var node: Node = overview_root.find_child(name, true, false)
+		if node == null and name.contains("."):
+			# GLB 导入器把节点名里的 "." 改成 "_"（如 s3t_tree1_025.013 →
+			# s3t_tree1_025_013），原名查不到；13 个带点名即因此漏删。
+			node = overview_root.find_child(name.replace(".", "_"), true, false)
 		if node != null:
 			node.queue_free()
 			n += 1
