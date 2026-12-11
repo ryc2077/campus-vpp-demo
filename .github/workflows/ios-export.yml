@@ -1,0 +1,168 @@
+name: iOS export (unsigned IPA)
+
+# Build an unsigned iOS .ipa for iPad demo: Godot exports the Xcode
+# project on ubuntu-latest, a macOS runner builds the .app with
+# xcodebuild (CODE_SIGNING_ALLOWED=NO, no Apple ID / certificate) and
+# zips it into an .ipa. The .ipa is uploaded to the Release as a NEW
+# asset (never touches the Windows installer).
+# Godot 4.4 iOS export hard-requires application/app_store_team_id
+# non-empty (else "App Store Team ID not specified"); the preset
+# carries placeholder CAMPUSVPP1, which is never used for real signing
+# because signing is disabled at the xcodebuild step.
+# Renderer: iOS uses rendering_method.mobile, already gl_compatibility
+# in project.godot; the export job also switches the desktop method to
+# gl_compatibility (runner checkout only, repo default stays
+# forward_plus), mirroring macos-export.yml.
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Git ref to build (full 40-char commit SHA or branch)"
+        required: true
+        default: "main"
+      tag:
+        description: "Release tag to upload the .ipa to"
+        required: true
+        default: "v2026.12.07-perf"
+
+jobs:
+  ios-export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: Install Godot 4.4 + export templates
+        run: |
+          mkdir -p ~/godot-cache ~/.local/share/godot/export_templates/4.4.stable
+          cd ~/godot-cache
+          if [ ! -x Godot_v4.4-stable_linux.x86_64 ]; then
+            curl -sL -o godot.zip https://github.com/godotengine/godot/releases/download/4.4-stable/Godot_v4.4-stable_linux.x86_64.zip
+            unzip -o -q godot.zip
+          fi
+          if [ ! -f templates.tpz ]; then
+            curl -sL -o templates.tpz https://github.com/godotengine/godot/releases/download/4.4-stable/Godot_v4.4-stable_export_templates.tpz
+          fi
+          rm -rf /tmp/tpl && mkdir -p /tmp/tpl && unzip -o -q templates.tpz -d /tmp/tpl
+          cp -r /tmp/tpl/templates/* ~/.local/share/godot/export_templates/4.4.stable/ 2>/dev/null || cp -r /tmp/tpl/* ~/.local/share/godot/export_templates/4.4.stable/
+          ls ~/.local/share/godot/export_templates/4.4.stable/ | grep -i ios
+          ~/godot-cache/Godot_v4.4-stable_linux.x86_64 --version
+
+      - name: Check iOS preset present
+        run: |
+          grep -A2 'name="iOS"' export_presets.cfg
+          grep -q 'application/export_project_only=true' export_presets.cfg
+          grep -q 'application/app_store_team_id=' export_presets.cfg
+
+      - name: Import project (build script class cache)
+        timeout-minutes: 20
+        run: |
+          ~/godot-cache/Godot_v4.4-stable_linux.x86_64 --headless --path . --import
+          test -f .godot/global_script_class_cache.cfg && grep -c "class_name" .godot/global_script_class_cache.cfg || true
+
+      # iOS uses rendering_method.mobile (already gl_compatibility in
+      # project.godot); switch the desktop method too, runner checkout
+      # only, so the exported build is unambiguously GL Compatibility.
+      - name: Switch iOS export to GL Compatibility renderer
+        if: always()
+        run: |
+          grep '^renderer/rendering_method=' project.godot
+          sed -i 's|^renderer/rendering_method="forward_plus"$|renderer/rendering_method="gl_compatibility"|' project.godot
+          grep '^renderer/rendering_method=' project.godot
+          test "$(grep '^renderer/rendering_method=' project.godot)" = 'renderer/rendering_method="gl_compatibility"'
+          grep '^renderer/rendering_method.mobile=' project.godot
+
+      - name: Export iOS Xcode project (project files only, no xcodebuild on Linux)
+        if: always()
+        timeout-minutes: 30
+        run: |
+          mkdir -p export/ios
+          ~/godot-cache/Godot_v4.4-stable_linux.x86_64 --headless --path . --export-release "iOS" export/ios/campus-vpp-demo
+          ls -lh export/ios/
+          test -d export/ios/campus-vpp-demo.xcodeproj
+          test -f export/ios/campus-vpp-demo.pck
+          ls -lh export/ios/campus-vpp-demo.pck
+          # .pck must be the full game (same ballpark as the Windows .pck, 142MB)
+          test "$(stat -c%s export/ios/campus-vpp-demo.pck)" -gt 100000000
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-xcode-project
+          path: export/ios/
+          retention-days: 30
+
+  ios-ipa:
+    needs: ios-export
+    if: always()
+    runs-on: macos-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ios-xcode-project
+          path: ios-in/
+
+      - name: Inspect Xcode project
+        run: |
+          ls -lh ios-in/
+          test -d "ios-in/campus-vpp-demo.xcodeproj"
+          test -f "ios-in/campus-vpp-demo.pck"
+          ls -lh ios-in/campus-vpp-demo.pck
+          xcodebuild -list -project "ios-in/campus-vpp-demo.xcodeproj"
+
+      - name: Build unsigned .app with xcodebuild
+        run: |
+          mkdir -p build
+          xcodebuild -project "ios-in/campus-vpp-demo.xcodeproj" \
+            -scheme "campus-vpp-demo" \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            CONFIGURATION_BUILD_DIR="$PWD/build" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            build
+          ls -lh build/
+          test -d "build/campus-vpp-demo.app"
+          ls -lh "build/campus-vpp-demo.app/"
+          # The .pck must be inside the .app bundle
+          find "build/campus-vpp-demo.app" -name "*.pck" -exec ls -lh {} \;
+          test -f "build/campus-vpp-demo.app/campus-vpp-demo.pck"
+
+      - name: Package .ipa and verify it unzips to a .app with the .pck
+        run: |
+          mkdir -p Payload
+          cp -r "build/campus-vpp-demo.app" Payload/
+          zip -r -y campus-vpp-demo.ipa Payload
+          ls -lh campus-vpp-demo.ipa
+          unzip -l campus-vpp-demo.ipa | head -20
+          rm -rf ipa-check && mkdir ipa-check && unzip -q campus-vpp-demo.ipa -d ipa-check
+          test -d "ipa-check/Payload/campus-vpp-demo.app"
+          test -f "ipa-check/Payload/campus-vpp-demo.app/campus-vpp-demo.pck"
+          ls -lh "ipa-check/Payload/campus-vpp-demo.app/campus-vpp-demo.pck"
+          IPA_SIZE=$(stat -f%z campus-vpp-demo.ipa)
+          IPA_SHA=$(shasum -a 256 campus-vpp-demo.ipa | awk '{print $1}')
+          echo "IPA size: $IPA_SIZE"
+          echo "IPA sha256: $IPA_SHA"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-ipa
+          path: campus-vpp-demo.ipa
+          retention-days: 30
+
+      - name: Upload .ipa to Release (new asset, keeps Windows installer)
+        if: success()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload "${{ inputs.tag }}" campus-vpp-demo.ipa --clobber --repo ryc2077/campus-vpp-demo
+          gh release view "${{ inputs.tag }}" --repo ryc2077/campus-vpp-demo --json assets --jq '.assets[] | .name + " " + (.size | tostring)'
