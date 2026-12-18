@@ -2068,6 +2068,13 @@ func _process(_delta: float) -> bool:
 	_chk("含光伏自用年省电费 30.7 万元（2026-12-18 用户确认）", absf(float(_main.strat_data["annual"]["total_with_pv_self_save_yuan_year"]) - 307000.0) < 0.01, str(_main.strat_data["annual"]["total_with_pv_self_save_yuan_year"]))
 	_chk("含光伏自用年减碳 320.5 吨（2026-12-18 用户确认）", absf(float(_main.strat_data["annual"]["total_with_pv_self_save_co2_t"]) - 320.5) < 0.01, str(_main.strat_data["annual"]["total_with_pv_self_save_co2_t"]))
 	_chk("协同调度年净收益仍为 12,255 元（约 1.2 万元）", absf(float(_main.strat_data["annual"]["net_yuan_year"]) - 12255.0) < 0.01, str(_main.strat_data["annual"]["net_yuan_year"]))
+	# ---- 字体子集覆盖（2026-12-18 Mac 验收帧发现备/研/万/其豆腐块）----
+	var _font := load("res://assets/fonts/NotoSansSC-Regular.ttf") as Font
+	var _missing := ""
+	for _ch in "备研万其现状本研究含光伏自用协同调度年省电费减碳净收益":
+		if _font == null or not _font.has_char(_ch.unicode_at(0)):
+			_missing += _ch
+	_chk("字体子集含对照表全部关键字（备/研/万/其等）", _missing == "", "missing=" + _missing)
 	# ---- 图表放大缩小（2026-12-18 用户要求每个图表都支持）----
 	var _sp_chart = _main.get_node("UI/ScenePanel")
 	var _zb = _sp_chart.chart_zoom_button()

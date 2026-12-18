@@ -97,6 +97,11 @@ func _clamp_orbit() -> void:
 	var er: Array = _limits.get("el", [0.14, 1.25])
 	el = clampf(el, float(er[0]), float(er[1]))
 	dist = clampf(dist, float(lr[0]), float(lr[1]))
+	# 方位角限位（2026-12-18 360°穿模验收）：储能站转过 +45° 相机进
+	# 宿舍楼全黑、配电房转到侧面只剩母线特写，这两场景限制拖拽方位。
+	if _limits.has("az"):
+		var ar: Array = _limits["az"]
+		az = clampf(wrapf(az, -PI, PI), float(ar[0]), float(ar[1]))
 	if _limits.has("target_box"):
 		var tb: Array = _limits["target_box"]
 		target.x = clampf(target.x, float(tb[0][0]), float(tb[1][0]))

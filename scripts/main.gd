@@ -178,6 +178,7 @@ func _ready() -> void:
 		rig.fly_to(scenes_data["overview"]["cam"], 1000)
 	else:
 		_snap_to(scenes_data["overview"]["cam"])
+	_arm_overview_limits()
 	# 自动巡检（验收录像用）：仅 ACCEPTANCE_TOUR=1 时启用，默认关、
 	# 正常打开零影响、不加可见 UI。见 _acceptance_tour。
 	if str(OS.get_environment("ACCEPTANCE_TOUR")) in ["1", "true", "on"]:
@@ -734,12 +735,13 @@ func _enter_instant(key: String) -> void:
 		_snap_to({"az": 0.0, "el": 0.18, "dist": 5.0, "target": [107.2, 1.4, 38.6]})
 		var lim: Dictionary = (sc.get("limits", {}) as Dictionary).duplicate(true)
 		lim["dist"] = [3.0, 36.0]
+		lim["az"] = [-1.2, 0.1]
 		rig.set_limits(lim)
 		rig.arm_limits(true)
 	else:
 		_snap_to(sc["cam"])
 		if sc.has("limits"):
-			rig.set_limits(sc["limits"])
+			rig.set_limits(_scene_limits(key))
 			rig.arm_limits(true)
 	ui.set_scene_active(key)
 	_setup_glass() # 场景栏仍走实色底（不恢复玻璃）
@@ -840,15 +842,33 @@ func _finish_entry(key: String) -> void:
 		campus.set_host_visible("dist", false)
 		dist_interior.visible = true
 	_snap_to(_scene_cam(key))
-	rig.set_limits(scenes_data["scenes"][key]["limits"])
+	rig.set_limits(_scene_limits(key))
 	rig.arm_limits(true)
 
 func _on_landed(key: String) -> void:
 	if active_scene != key:
 		return
 	if scenes_data["scenes"][key].has("limits"):
-		rig.set_limits(scenes_data["scenes"][key]["limits"])
+		rig.set_limits(_scene_limits(key))
 		rig.arm_limits(true)
+
+## 总览限位（2026-12-18 360°穿模验收）：滚轮推近下限 95m。
+## 此前总览未 armed，滚轮可推到 30m，相机进楼体下半屏全黑
+## （overview_dist_user_min 帧实证）。地下机位 dist 320/el 0.95 在限内。
+## 场景限位副本 + 方位角限位注入（2026-12-18 360°穿模验收实测：
+## 储能站 az 转过约 +15° 相机进宿舍楼、-60° 以外进树冠；配电房
+## az 超过 ±45° 只剩母线特写。只改运行时副本，不动 data/scenes.json。）
+func _scene_limits(key: String) -> Dictionary:
+	var lim: Dictionary = (scenes_data["scenes"][key].get("limits", {}) as Dictionary).duplicate(true)
+	if key == "storage":
+		lim["az"] = [-1.2, 0.1]
+	elif key == "dist":
+		lim["az"] = [-0.8, 0.8]
+	return lim
+
+func _arm_overview_limits() -> void:
+	rig.set_limits({"dist": [95.0, 420.0], "el": [0.14, 1.25]})
+	rig.arm_limits(true)
 
 func exit_scene() -> void:
 	if underground_on:
@@ -856,6 +876,7 @@ func exit_scene() -> void:
 		return
 	_transformer_closeup = false # 回总览正常机位：弧线重新按场景判定
 	if active_scene == "" and not _pending_exit:
+		_arm_overview_limits()
 		rig.fly_to(scenes_data["overview"]["cam"], 1000)
 		_play_veil(1000)
 		ui.set_scene_active("overview")
@@ -876,6 +897,7 @@ func exit_scene() -> void:
 	else:
 		_restore_scene_state()
 		rig.fly_to(scenes_data["overview"]["cam"], 1000)
+	_arm_overview_limits()
 	_setup_glass() # 回到总览：场景栏改实色底（池塘遮挡）
 
 func _on_exit_phase2() -> void:
@@ -1065,7 +1087,7 @@ func _process(delta: float) -> void:
 	# （verify run 48352566854 的冻结帧 dist=8.0 即此因）。只当 target 已在
 	# 该场景 target_box 内（真正落位）才 arm。
 	if (active_scene == "classroom" or active_scene == "dist") and _pending_entry == "" and not rig.is_flying() and not rig.is_limits_armed():
-		var _lim: Dictionary = scenes_data["scenes"][active_scene]["limits"]
+		var _lim: Dictionary = _scene_limits(active_scene)
 		var _tb: Array = _lim["target_box"]
 		var _tgt: Vector3 = rig.target
 		if _tgt.x >= float(_tb[0][0]) and _tgt.x <= float(_tb[1][0]) and _tgt.y >= float(_tb[0][1]) and _tgt.y <= float(_tb[1][1]) and _tgt.z >= float(_tb[0][2]) and _tgt.z <= float(_tb[1][2]):
