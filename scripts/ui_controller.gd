@@ -397,11 +397,14 @@ func _build_abc() -> void:
 	var d: Dictionary = strategies["delta_vs_base"]
 	# 注释只留核心数：派生量（kWh/元/kg/kW）到十位，年化与保供不模糊；
 	# 循环成本 30.7 元/日属沉没成本，不冲减收益，49.02 元/日即净收益。
-	# 保供达标已在表内，不重复写。
-	abc_note.text = "日减外购 %s kWh、日省电费 %s 元、日减碳 %s kg、削峰 %s kW；净收益约 %s 元/日（循环成本属沉没成本，不冲减收益）；年省电约 %s kWh、年减碳约 %.1f 吨，年净收益 %s 元。" % [
+	# 年总量含光伏自用（30.7 万元 / 320.5 吨）；协同调度本身仍为
+	# 年净收益 12,255 元（约 1.2 万元）、年减碳约 12.8 吨，必须分开写清，
+	# 不能把光伏自用的量算到协同调度头上。保供达标已在表内，不重复写。
+	abc_note.text = "日减外购 %s kWh、日省电费 %s 元、日减碳 %s kg、削峰 %s kW；净收益约 %s 元/日（循环成本为沉没成本）。含光伏自用：年省电费约 %.1f 万元、年减碳约 %.1f 吨；其中协同调度年净收益 %s 元（约 1.2 万元）、年减碳约 %.1f 吨。" % [
 		_str_thousands(_blur10(-float(d["grid_kwh_day"]))), _str_thousands(_blur10(-float(d["cost_yuan_day"]))),
 		_str_thousands(_blur10(-float(d["co2_kg_day"]))), _str_thousands(_blur10(-float(d["peak_kw"]))),
 		_str_thousands(_blur10(float(d["net_yuan_day"]))),
-		_str_thousands(int(annual["save_kwh"])), float(annual["save_co2_t"]),
-		_str_thousands(int(annual["net_yuan_year"])),
+		float(annual["total_with_pv_self_save_yuan_year"]) / 10000.0,
+		float(annual["total_with_pv_self_save_co2_t"]),
+		_str_thousands(int(annual["net_yuan_year"])), float(annual["save_co2_t"]),
 	]

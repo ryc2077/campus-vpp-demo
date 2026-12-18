@@ -345,7 +345,7 @@ unique_name_in_owner = true
 autowrap_mode = 2
 theme_override_colors/font_color = Color(0.278, 0.333, 0.412, 1)
 theme_override_font_sizes/font_size = 18
-text = "日减外购 90 kWh、日省电费 50 元、日减碳 50 kg、削峰 50 kW；扣损耗后净收益约 20 元/日；年省电约 22,000 kWh、年减碳约 12.8 吨。"
+text = "日减外购 90 kWh、日省电费 50 元、日减碳 50 kg、削峰 50 kW；净收益约 50 元/日（循环成本为沉没成本）。含光伏自用：年省电费约 30.7 万元、年减碳约 320.5 吨；其中协同调度年净收益 12,255 元（约 1.2 万元）、年减碳约 12.8 吨。"
 
 [node name="ABCClose" type="Button" parent="UI/ABCPanel/VBox"]
 unique_name_in_owner = true

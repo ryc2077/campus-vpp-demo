@@ -2059,12 +2059,15 @@ func _process(_delta: float) -> bool:
 		_chk("对照表电费模糊到十位（1,120 / 1,070）", base_cost.text == "1,120" and study_cost.text == "1,070", base_cost.text + " / " + study_cost.text)
 		_chk("对照表碳模糊到十位（1,440 / 1,390）", base_co2.text == "1,440" and study_co2.text == "1,390", base_co2.text + " / " + study_co2.text)
 		_chk("对照表峰值模糊到十位（330 / 270）", base_peak.text == "330" and study_peak.text == "270", base_peak.text + " / " + study_peak.text)
-		_chk("注释模糊到十位（90 kWh / 50 元 / 12.8 吨）", abc_note.text.find("90 kWh") >= 0 and abc_note.text.find("50 元") >= 0 and abc_note.text.find("12.8 吨") >= 0, abc_note.text)
+		_chk("注释模糊到十位（90 kWh / 50 元）且年总量与调度分开（30.7 万元 / 320.5 吨 / 12,255 元 / 12.8 吨）", abc_note.text.find("90 kWh") >= 0 and abc_note.text.find("50 元") >= 0 and abc_note.text.find("含光伏自用") >= 0 and abc_note.text.find("30.7 万元") >= 0 and abc_note.text.find("320.5 吨") >= 0 and abc_note.text.find("协同调度年净收益 12,255 元") >= 0 and abc_note.text.find("12.8 吨") >= 0, abc_note.text)
 		_chk("注释无精确旧数（51.14 / 1618.92）", abc_note.text.find("51.14") < 0 and abc_note.text.find("1618.92") < 0, abc_note.text)
 		# ---- strategies.json 数字口径（F 套，2026-12-09 新 PDF）----
 		_chk("本研究碳排 1392.22（F 套）", absf(float(_main.strat_data["strategies"]["study"]["co2_kg_day"]) - 1392.22) < 0.001, str(_main.strat_data["strategies"]["study"]["co2_kg_day"]))
 		_chk("日减碳 -51.16（F 套）", absf(float(_main.strat_data["delta_vs_base"]["co2_kg_day"]) + 51.16) < 0.001, str(_main.strat_data["delta_vs_base"]["co2_kg_day"]))
-		_chk("年减碳 12.8 吨（1129 包，旧 13 吨）", absf(float(_main.strat_data["annual"]["save_co2_t"]) - 12.8) < 0.01, str(_main.strat_data["annual"]["save_co2_t"]))
+		_chk("协同调度年减碳 12.8 吨（F 套）", absf(float(_main.strat_data["annual"]["save_co2_t"]) - 12.8) < 0.01, str(_main.strat_data["annual"]["save_co2_t"]))
+	_chk("含光伏自用年省电费 30.7 万元（2026-12-18 用户确认）", absf(float(_main.strat_data["annual"]["total_with_pv_self_save_yuan_year"]) - 307000.0) < 0.01, str(_main.strat_data["annual"]["total_with_pv_self_save_yuan_year"]))
+	_chk("含光伏自用年减碳 320.5 吨（2026-12-18 用户确认）", absf(float(_main.strat_data["annual"]["total_with_pv_self_save_co2_t"]) - 320.5) < 0.01, str(_main.strat_data["annual"]["total_with_pv_self_save_co2_t"]))
+	_chk("协同调度年净收益仍为 12,255 元（约 1.2 万元）", absf(float(_main.strat_data["annual"]["net_yuan_year"]) - 12255.0) < 0.01, str(_main.strat_data["annual"]["net_yuan_year"]))
 	# ---- 图表舒适带绿（源码级：只查“24–28℃ 舒适带”那行文字色；SOC 线/图例色块用 #059669 是合法的，
 	#      它们不是文字，B 报告也认可“色块 + 深色字”模式） ----
 	var charts_src := FileAccess.get_file_as_string("res://scripts/charts.gd")
