@@ -29,7 +29,7 @@ on:
 
 jobs:
   macos-acceptance-video:
-    runs-on: macos-latest
+    runs-on: macos-14
     timeout-minutes: 110
     steps:
       - name: Download dmg artifact from macos-export run
