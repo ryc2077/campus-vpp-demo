@@ -519,7 +519,25 @@ func _acceptance_tour() -> void:
 	for key in ["pv", "storage", "classroom", "charge", "dist"]:
 		enter_scene(key)
 		_tour_mark("scene_" + key)
+		var zb := panel.chart_zoom_button()
+		print("[TOUR] chart_zoom_btn scene=%s exists=%s text=%s disabled=%s" % [
+			key, str(zb != null), zb.text if zb != null else "-", str(zb.disabled) if zb != null else "-"])
 		await _tour_wait(10.0)
+		if key == "pv":
+			# 图表放大演示：面板级放大 → 数据级滚轮缩放（程序化调同一
+			# zoom_at 函数）→ 双击重置等价 reset_view → 缩小恢复。
+			panel.set_chart_large(true)
+			_tour_mark("chart_large")
+			await _tour_wait(8.0)
+			panel.chart.zoom_at(hour, 0.3)
+			print("[TOUR] chart_data_zoom view=%s" % str(panel.chart.view_range()))
+			_tour_mark("chart_data_zoom")
+			await _tour_wait(8.0)
+			panel.chart.reset_view()
+			panel.set_chart_large(false)
+			print("[TOUR] chart_restored view=%s large=%s" % [str(panel.chart.view_range()), str(panel.is_chart_large())])
+			_tour_mark("chart_restored")
+			await _tour_wait(5.0)
 	enter_scene("overview")
 	_tour_mark("back_overview")
 	await _tour_wait(8.0)

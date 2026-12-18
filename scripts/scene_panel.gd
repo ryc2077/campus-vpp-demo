@@ -108,6 +108,13 @@ func set_chart_large(large: bool) -> void:
 	_chart_large = large
 	_apply_chart_size()
 
+## 验收巡检/verify 用：放大按钮与放大态（每个场景共用本面板，按钮恒在）。
+func chart_zoom_button() -> Button:
+	return _zoom_btn
+
+func is_chart_large() -> bool:
+	return _chart_large
+
 func set_chart_collapsed(collapsed: bool) -> void:
 	if collapsed and _chart_large:
 		_chart_large = false # 收起时同时退出放大
