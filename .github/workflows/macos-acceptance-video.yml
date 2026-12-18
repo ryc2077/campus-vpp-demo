@@ -79,7 +79,11 @@ jobs:
           SHOT_PID=$!
           sleep 3
           mark app_launch
-          ACCEPTANCE_TOUR=1 "$BIN" > acceptance/app.log 2>&1 &
+          # Runner display is 1024x768, smaller than the app's 1280x720
+          # window: default launch renders tiled/scanlined (frame
+          # 2026-12-18 acceptance run 50319789534). Pin the window to
+          # fit the display; real Macs fit 1280x720 fine.
+          ACCEPTANCE_TOUR=1 "$BIN" --resolution 1024x640 > acceptance/app.log 2>&1 &
           APP_PID=$!
           echo "app pid $APP_PID"
           # Tour itself is ~2 min of dwells; software rendering on the
