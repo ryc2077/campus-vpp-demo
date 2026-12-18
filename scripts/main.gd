@@ -495,13 +495,85 @@ func _deferred_open_abc() -> void:
 var _tour_t0_ms := 0
 
 func _tour_mark(step: String) -> void:
-	print("[TOUR] t=%.1fs step=%s hour=%.2f scene=%s" % [
-		float(Time.get_ticks_msec() - _tour_t0_ms) / 1000.0, step, hour, active_scene])
+	print("[TOUR] t=%.1fs step=%s hour=%.2f scene=%s fps=%.2f" % [
+		float(Time.get_ticks_msec() - _tour_t0_ms) / 1000.0, step, hour, active_scene,
+		Engine.get_frames_per_second()])
 
 func _tour_wait(sec: float) -> void:
 	var end_ms := Time.get_ticks_msec() + int(sec * 1000.0)
 	while Time.get_ticks_msec() < end_ms:
 		await get_tree().process_frame
+
+## 进场景并等飞行落定，记录飞行墙钟时长（过渡动画流畅度证据）。
+func _tour_enter(key: String) -> void:
+	var t0 := Time.get_ticks_msec()
+	enter_scene(key)
+	_tour_mark("scene_" + key)
+	var deadline := t0 + 60000
+	while rig.is_flying() and Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+	print("[TOUR] flight scene=%s wall_ms=%d flying=%s cam=%s" % [
+		key, Time.get_ticks_msec() - t0, str(rig.is_flying()), str(rig.position)])
+
+## 360° 穿模巡检（ACCEPTANCE_ORBIT=1）：每场景水平 8 方位（每 45°）
+## + 俯仰上下极限 + 距离远近极限，逐角度应用内截图存 ORBIT_DIR。
+## 相机状态走与用户拖拽相同的 rig.az/el/dist + 限位钳制。
+func _orbit_capture(dir: String, name: String) -> void:
+	rig.cancel_flight()
+	await RenderingServer.frame_post_draw
+	await RenderingServer.frame_post_draw
+	var img := get_viewport().get_texture().get_image()
+	var path := dir.path_join(name + ".png")
+	var err := img.save_png(path)
+	print("[ORBIT] shot=%s err=%d az=%.3f el=%.3f dist=%.2f cam=%s target=%s" % [
+		name, err, rig.az, rig.el, rig.dist, str(rig.position), str(rig.target)])
+
+func _acceptance_orbit() -> void:
+	var dir := str(OS.get_environment("ORBIT_DIR"))
+	if dir == "":
+		dir = "user://orbit"
+	DirAccess.make_dir_recursive_absolute(dir)
+	print("[ORBIT] dir=%s" % dir)
+	for key in ["overview", "pv", "storage", "classroom", "charge", "dist"]:
+		await _tour_enter(key)
+		await _tour_wait(6.0)
+		var cam: Dictionary
+		var el_range := [0.14, 1.25]
+		var dist_range := [95.0, 420.0]
+		if key == "overview":
+			cam = scenes_data["overview"]["cam"]
+		else:
+			cam = scenes_data["scenes"][key]["cam"]
+			var lim: Dictionary = scenes_data["scenes"][key].get("limits", {})
+			el_range = lim.get("el", el_range)
+			dist_range = lim.get("dist", dist_range)
+		var base_az := float(cam["az"])
+		var base_el := float(cam["el"])
+		var base_dist := float(cam["dist"])
+		for i in range(8):
+			rig.az = base_az + float(i) * PI / 4.0
+			rig.el = base_el
+			rig.dist = base_dist
+			await _orbit_capture(dir, "%s_az%03d" % [key, i * 45])
+		rig.az = base_az
+		rig.dist = base_dist
+		rig.el = float(el_range[0])
+		await _orbit_capture(dir, key + "_el_min")
+		rig.el = float(el_range[1])
+		await _orbit_capture(dir, key + "_el_max")
+		rig.el = base_el
+		rig.dist = float(dist_range[0])
+		await _orbit_capture(dir, key + "_dist_min")
+		rig.dist = float(dist_range[1])
+		await _orbit_capture(dir, key + "_dist_max")
+		if key == "overview":
+			# 总览滚轮可推到的最近距离（camera_rig 滚轮钳制下限 30m）
+			rig.dist = 30.0
+			await _orbit_capture(dir, "overview_dist_user_min")
+		_tour_mark("orbit_done_" + key)
+	enter_scene("overview")
+	await _tour_wait(5.0)
+	_tour_mark("orbit_all_done")
 
 func _acceptance_tour() -> void:
 	_tour_t0_ms = Time.get_ticks_msec()
@@ -515,10 +587,16 @@ func _acceptance_tour() -> void:
 	playing = false
 	ui.set_playing(false)
 	hour = 10.5 # 低帧率下 delta 巨大、时刻会跳到深夜，巡检固定白天时刻看场景
-	_tour_mark("play_done")
+	_tour_mark("play_done_paused")
+	# 时间滑杆：拖到 14:00 再拖回 10:30（走与用户相同的 value_changed 信号）
+	ui.time_slider.value = 14.0 * 4.0
+	_tour_mark("time_slider_1400")
+	await _tour_wait(6.0)
+	ui.time_slider.value = 10.5 * 4.0
+	_tour_mark("time_slider_1030")
+	await _tour_wait(4.0)
 	for key in ["pv", "storage", "classroom", "charge", "dist"]:
-		enter_scene(key)
-		_tour_mark("scene_" + key)
+		await _tour_enter(key)
 		var zb := panel.chart_zoom_button()
 		print("[TOUR] chart_zoom_btn scene=%s exists=%s text=%s disabled=%s" % [
 			key, str(zb != null), zb.text if zb != null else "-", str(zb.disabled) if zb != null else "-"])
@@ -538,13 +616,22 @@ func _acceptance_tour() -> void:
 			print("[TOUR] chart_restored view=%s large=%s" % [str(panel.chart.view_range()), str(panel.is_chart_large())])
 			_tour_mark("chart_restored")
 			await _tour_wait(5.0)
-	enter_scene("overview")
+	await _tour_enter("overview")
 	_tour_mark("back_overview")
 	await _tour_wait(8.0)
-	for wx in ["rain", "storm", "sunny"]:
+	for wx in ["cloudy", "overcast", "rain", "storm", "sunny"]:
 		set_weather(wx)
 		_tour_mark("weather_" + wx)
 		await _tour_wait(8.0)
+	# 画质档位切换：均衡 → 核显（走与用户相同的 quality_selected 信号）
+	ui.quality_selected.emit("balanced")
+	ui.set_quality_tier("balanced")
+	_tour_mark("quality_balanced")
+	await _tour_wait(8.0)
+	ui.quality_selected.emit("igpu")
+	ui.set_quality_tier("igpu")
+	_tour_mark("quality_igpu")
+	await _tour_wait(8.0)
 	_deferred_open_abc()
 	_tour_mark("abc_open")
 	await _tour_wait(12.0)
@@ -558,6 +645,8 @@ func _acceptance_tour() -> void:
 		ui.layout_panels()
 	_tour_mark("abc_closed_final_overview")
 	await _tour_wait(5.0)
+	if str(OS.get_environment("ACCEPTANCE_ORBIT")) in ["1", "true", "on"]:
+		await _acceptance_orbit()
 	_tour_mark("done_quit")
 	get_tree().quit()
 

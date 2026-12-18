@@ -1,13 +1,19 @@
 name: macOS acceptance video
 
-# Record the built macOS .app from before launch through the automated
-# acceptance tour (ACCEPTANCE_TOUR=1 in scripts/main.gd): overview,
-# play, 5 scenes, weather rain/storm/sunny, ABC comparison table.
-# Input is a macos-export run id; the dmg artifact from that run is
-# mounted and the .app copied out, exactly as a user would get it.
-# Runner has no GPU (Apple Software Renderer, igpu tier auto), so
-# loading is slow; the wait below is generous and fps is NOT a gate.
-# Visual proof is the extracted frames, reviewed after download.
+# Fresh-environment acceptance of the built macOS .app, as a user gets
+# it: download dmg artifact -> mount -> copy to /Applications ->
+# integrity + Gatekeeper checks -> quarantine (browser-download mark)
+# launch attempt -> remove quarantine (the documented user step) ->
+# click-equivalent `open` launch with the automated tour
+# (ACCEPTANCE_TOUR=1 + ACCEPTANCE_ORBIT=1 in scripts/main.gd) while
+# recording the screen from before launch.
+# NOTE 2026-12-18: running screencapture -v video AND parallel
+# screencapture stills together produced tiled/scanlined frames
+# (run 50319789534); the dmg launch-shot step (stills only) was clean.
+# So: video only during the tour, no parallel stills. In-app orbit
+# captures (viewport texture) are the per-angle proof.
+# Runner has no GPU (Apple Software Renderer, igpu tier auto): loading
+# is slow, fps is NOT a gate; visual proof is the extracted frames.
 
 on:
   workflow_dispatch:
@@ -16,6 +22,10 @@ on:
         description: "macos-export run id to take the dmg from"
         required: true
         default: "0"
+      mode:
+        description: "full = tour+orbit video; launch = fresh launch to overview only"
+        required: false
+        default: "full"
 
 jobs:
   macos-acceptance-video:
@@ -30,119 +40,161 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: dmg-in
 
-      - name: Mount dmg, copy .app out, prepare launch
+      - name: Mount dmg, install to /Applications, integrity + Gatekeeper checks
         run: |
           set -x
+          mkdir -p acceptance
           ls -lh dmg-in/
           DMG=$(ls dmg-in/*.dmg | head -1)
           echo "dmg: $DMG"
           shasum -a 256 "$DMG" | tee dmg-sha256.txt
+          stat -f "dmg_bytes=%z" "$DMG" | tee -a dmg-sha256.txt
           hdiutil attach -nobrowse -readonly "$DMG"
           APP_SRC="/Volumes/Campus VPP Demo/campus-vpp-demo.app"
           test -d "$APP_SRC" || { echo "ERROR: .app not in dmg"; ls /Volumes/; exit 1; }
-          cp -R "$APP_SRC" "$PWD/campus-vpp-demo.app"
+          ls -la "/Volumes/Campus VPP Demo/"
+          sudo rm -rf "/Applications/campus-vpp-demo.app"
+          sudo cp -R "$APP_SRC" "/Applications/campus-vpp-demo.app"
           hdiutil detach "/Volumes/Campus VPP Demo" || true
-          APP="$PWD/campus-vpp-demo.app"
+          APP="/Applications/campus-vpp-demo.app"
           BIN="$APP/Contents/MacOS/$(ls "$APP/Contents/MacOS" | head -1)"
-          echo "binary: $BIN" | tee binary-path.txt
-          chmod +x "$BIN"
-          xattr -dr com.apple.quarantine "$APP" || true
-          codesign --verify --verbose "$APP" 2>&1 || echo "codesign verify failed (ad-hoc, continuing)"
-          ls -lh "$BIN"
+          {
+            echo "binary=$BIN"
+            ls -lh "$BIN"
+            test -x "$BIN" && echo "exec_bit=YES" || echo "exec_bit=NO"
+            file "$BIN"
+            lipo -info "$BIN" || true
+            echo "--- Info.plist ---"
+            plutil -p "$APP/Contents/Info.plist" | grep -E "CFBundle|LSMinimum|NSHighResolution" || true
+            echo "--- codesign verify deep strict ---"
+            codesign --verify --deep --strict --verbose=2 "$APP" 2>&1; echo "codesign_verify_exit=$?"
+            echo "--- codesign display ---"
+            codesign -dvv "$APP" 2>&1 | head -20
+            echo "--- spctl assess (no quarantine yet) ---"
+            spctl -a -vv "$APP" 2>&1; echo "spctl_exit=$?"
+            echo "--- xattrs ---"
+            xattr -lr "$APP" 2>/dev/null | head -5 || echo "no xattrs"
+            sw_vers
+            uname -m
+          } 2>&1 | tee acceptance/integrity.txt
           command -v ffmpeg || brew install ffmpeg
           ffmpeg -version | head -1
-          screencapture -h 2>&1 | head -5 || true
 
-      - name: Record screen, launch app with acceptance tour, wait for exit
+      - name: Quarantine launch attempt (browser-download simulation)
         run: |
-          mkdir -p acceptance/frames acceptance/shots
-          APP="$PWD/campus-vpp-demo.app"
-          BIN="$APP/Contents/MacOS/$(ls "$APP/Contents/MacOS" | head -1)"
+          set -x
+          APP="/Applications/campus-vpp-demo.app"
+          # Simulate a browser download: com.apple.quarantine mark.
+          sudo xattr -w com.apple.quarantine "0083;67620000;Safari;" "$APP"
+          xattr -p com.apple.quarantine "$APP" | tee acceptance/quarantine.txt
+          { spctl -a -vv "$APP" 2>&1; echo "spctl_quarantined_exit=$?"; } | tee -a acceptance/quarantine.txt
+          # Click-equivalent launch.
+          open "$APP" || echo "open returned nonzero"
+          sleep 45
+          screencapture -x acceptance/quarantine-launch.png || true
+          if pgrep -f "campus-vpp-demo.app/Contents/MacOS" > /dev/null; then
+            echo "quarantine_launch=APP_RUNNING" | tee -a acceptance/quarantine.txt
+            pkill -f "campus-vpp-demo.app/Contents/MacOS" || true
+            sleep 3
+          else
+            echo "quarantine_launch=APP_NOT_RUNNING (Gatekeeper blocked or exited)" | tee -a acceptance/quarantine.txt
+          fi
+          # The documented user fix: remove the quarantine mark.
+          sudo xattr -dr com.apple.quarantine "$APP"
+          xattr -p com.apple.quarantine "$APP" 2>&1 | tee -a acceptance/quarantine.txt || echo "quarantine_removed=YES" | tee -a acceptance/quarantine.txt
+          cat acceptance/quarantine.txt
+
+      - name: Record screen, open app with tour+orbit, wait for exit
+        if: inputs.mode == 'full'
+        run: |
+          mkdir -p acceptance/frames acceptance/orbit
+          APP="/Applications/campus-vpp-demo.app"
           : > acceptance/markers.txt
           mark() { echo "$(date +%s) $1" | tee -a acceptance/markers.txt; }
           mark record_start
-          # Video recording starts BEFORE the app opens, so the video
-          # shows desktop -> launch -> boot splash -> overview.
+          # Video only, NO parallel stills (see header note).
           screencapture -v "$PWD/acceptance/video.mov" > acceptance/screencapture.log 2>&1 &
           REC_PID=$!
           echo "recorder pid $REC_PID"
-          # Insurance stills every 10 s (also key frames if video fails).
-          (
-            n=0
-            while true; do
-              printf -v name "shot-%04d.png" "$n"
-              screencapture -x "$PWD/acceptance/shots/$name" 2>/dev/null || true
-              n=$((n+1))
-              sleep 10
-            done
-          ) &
-          SHOT_PID=$!
           sleep 3
           mark app_launch
-          # Runner display is 1024x768, smaller than the app's 1280x720
-          # window: default launch renders tiled/scanlined (frame
-          # 2026-12-18 acceptance run 50319789534). Pin the window to
-          # fit the display; real Macs fit 1280x720 fine.
-          ACCEPTANCE_TOUR=1 "$BIN" --resolution 1024x640 > acceptance/app.log 2>&1 &
-          APP_PID=$!
-          echo "app pid $APP_PID"
-          # Tour itself is ~2 min of dwells; software rendering on the
-          # runner can stretch loading + each scene to many minutes.
-          TIMEOUT=2700
+          # Runner display 1024x768 < app window 1280x720: pin window
+          # to fit. Real Macs fit 1280x720. Click-equivalent open with
+          # env + stdout capture.
+          open --env ACCEPTANCE_TOUR=1 --env ACCEPTANCE_ORBIT=1 \
+               --env "ORBIT_DIR=$PWD/acceptance/orbit" \
+               --stdout "$PWD/acceptance/app.log" \
+               --stderr "$PWD/acceptance/app.err.log" \
+               "$APP" --args --resolution 1024x640
+          sleep 5
+          pgrep -f "campus-vpp-demo.app/Contents/MacOS" | tee acceptance/app-pid.txt || echo "APP NOT RUNNING after open"
+          TIMEOUT=4200
           WAITED=0
-          while kill -0 $APP_PID 2>/dev/null; do
+          while pgrep -f "campus-vpp-demo.app/Contents/MacOS" > /dev/null; do
             if [ "$WAITED" -ge "$TIMEOUT" ]; then
               mark app_timeout_kill
-              kill $APP_PID 2>/dev/null || true
+              pkill -f "campus-vpp-demo.app/Contents/MacOS" || true
               sleep 5
-              kill -9 $APP_PID 2>/dev/null || true
+              pkill -9 -f "campus-vpp-demo.app/Contents/MacOS" || true
               break
             fi
-            sleep 10
-            WAITED=$((WAITED+10))
-            if [ $((WAITED % 120)) -eq 0 ]; then echo "waiting ${WAITED}s, app still running"; grep -c "TOUR" acceptance/app.log || true; tail -2 acceptance/app.log || true; fi
+            sleep 15
+            WAITED=$((WAITED+15))
+            if [ $((WAITED % 180)) -eq 0 ]; then echo "waiting ${WAITED}s"; grep -c "TOUR\|ORBIT" acceptance/app.log 2>/dev/null || true; tail -2 acceptance/app.log 2>/dev/null || true; ls acceptance/orbit/ 2>/dev/null | wc -l; fi
           done
-          wait $APP_PID 2>/dev/null; APP_EXIT=$?
-          echo "app exit code: $APP_EXIT" | tee -a acceptance/markers.txt
           mark app_exit
           sleep 3
-          kill $SHOT_PID 2>/dev/null || true
-          # screencapture -v finalizes the .mov on SIGINT (Ctrl-C).
           kill -INT $REC_PID 2>/dev/null || true
           for i in 1 2 3 4 5 6 7 8 9 10; do kill -0 $REC_PID 2>/dev/null || break; sleep 2; done
           kill $REC_PID 2>/dev/null || true
           mark record_stop
-          ls -lh acceptance/ acceptance/shots/ | head -40
+          ls acceptance/orbit/ | wc -l
           echo "--- markers ---"; cat acceptance/markers.txt
-          echo "--- TOUR log ---"; grep "TOUR" acceptance/app.log || echo "NO TOUR LINES"
-          echo "--- app log tail ---"; tail -30 acceptance/app.log || true
+          echo "--- TOUR/ORBIT log ---"; grep "TOUR\|ORBIT" acceptance/app.log || echo "NO TOUR LINES"
+          echo "--- app log head ---"; head -20 acceptance/app.log || true
           echo "--- screencapture log ---"; cat acceptance/screencapture.log || true
 
-      - name: Probe video, extract frames, compress to mp4
+      - name: Fresh launch to overview only (round 2)
+        if: inputs.mode != 'full'
+        run: |
+          mkdir -p acceptance
+          APP="/Applications/campus-vpp-demo.app"
+          : > acceptance/markers.txt
+          mark() { echo "$(date +%s) $1" | tee -a acceptance/markers.txt; }
+          mark app_launch
+          open --stdout "$PWD/acceptance/app.log" --stderr "$PWD/acceptance/app.err.log" \
+               "$APP" --args --resolution 1024x640
+          for t in 60 180 300; do
+            sleep 60
+            screencapture -x "acceptance/launch-${t}s.png" || true
+            mark "shot_${t}s"
+            pgrep -f "campus-vpp-demo.app/Contents/MacOS" > /dev/null && echo "running at ${t}s" || echo "NOT running at ${t}s"
+            if [ "$t" = "60" ]; then sleep 60; fi
+            if [ "$t" = "180" ]; then sleep 60; fi
+          done
+          grep -E "画质档|TOUR" acceptance/app.log || true
+          pkill -f "campus-vpp-demo.app/Contents/MacOS" || true
+          mark app_killed
+          cat acceptance/markers.txt
+
+      - name: Probe video, extract frames, convert captures
         if: always()
         run: |
           cd acceptance
           ls -lh
           if [ -f video.mov ]; then
             ffprobe -v error -show_entries format=duration,size -show_entries stream=width,height,avg_frame_rate,codec_name -of default=noprint_wrappers=1 video.mov | tee ffprobe.txt || echo "ffprobe failed" | tee ffprobe.txt
-            # 1 fps frames for frame-by-frame review (960 wide jpg).
             ffmpeg -y -v error -i video.mov -vf "fps=1,scale=960:-2" -q:v 5 frames/frame-%04d.jpg || echo "frame extract failed"
             ls frames/ | wc -l
-            # Readable compressed copy (keep width for ABC table text).
             ffmpeg -y -v error -i video.mov -vf "scale='min(1600,iw)':-2" -r 15 -c:v libx264 -preset veryfast -crf 26 -pix_fmt yuv420p -an video.mp4 || echo "mp4 compress failed"
             ls -lh video.mov video.mp4 2>/dev/null || true
-            # Original .mov can be huge; drop it from the artifact when
-            # the mp4 exists (mp4 is the reviewable video).
             if [ -f video.mp4 ]; then rm -f video.mov; fi
-          else
-            echo "NO video.mov - screencapture -v failed, see screencapture.log" | tee ffprobe.txt
           fi
-          # Convert insurance stills to jpg to keep artifact small.
-          for f in shots/*.png; do
+          for f in orbit/*.png *.png; do
             [ -f "$f" ] || continue
-            ffmpeg -y -v error -i "$f" -vf "scale=1280:-2" -q:v 4 "${f%.png}.jpg" && rm -f "$f"
+            ffmpeg -y -v error -i "$f" -vf "scale=1024:-2" -q:v 4 "${f%.png}.jpg" && rm -f "$f"
           done
-          ls -lh . frames/ shots/ | head -60
+          ls orbit/ 2>/dev/null | wc -l
           du -sh .
 
       - uses: actions/upload-artifact@v4
