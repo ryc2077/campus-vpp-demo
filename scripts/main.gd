@@ -58,7 +58,9 @@ var ui_font: Font # 中文字体：启动时加载，全 UI 的文字控件都�
 @onready var veil: ColorRect = $UI/TransitionVeil
 @onready var sun: DirectionalLight3D = $Sun
 @onready var env_node: WorldEnvironment = $WorldEnvironment
-var _veil_tween: Tween
+var _veil_active := false # 过场遮罩墙钟驱动（2026-12-10 P1：Tween 按帧推进，1fps 下 1 秒遮罩拖 20–60 秒）
+var _veil_start_ms := 0
+var _veil_dur_ms := 1000
 
 var cls_interior: ClassroomInterior
 var dist_interior: DistInterior
@@ -74,7 +76,11 @@ var underground_on := false
 var _line_card_open := false
 var _line_card_idx := -1
 var _map_ms := 0
-var _fade_tween: Tween = null
+const FADE_DUR_MS := 1000 # 地表淡化时长（墙钟 1 秒，与飞行同长）
+var _fade_active := false # 墙钟淡化进行中（2026-12-10 P1）
+var _fade_from := 0.0
+var _fade_to := 0.0
+var _fade_start_ms := 0
 var _sun_shadow_saved := true
 var _press_pos := Vector2.ZERO
 var _pressing := false
@@ -172,6 +178,10 @@ func _ready() -> void:
 		rig.fly_to(scenes_data["overview"]["cam"], 1000)
 	else:
 		_snap_to(scenes_data["overview"]["cam"])
+	# 自动巡检（验收录像用）：仅 ACCEPTANCE_TOUR=1 时启用，默认关、
+	# 正常打开零影响、不加可见 UI。见 _acceptance_tour。
+	if str(OS.get_environment("ACCEPTANCE_TOUR")) in ["1", "true", "on"]:
+		call_deferred("_acceptance_tour")
 
 func _apply_ui_font(n: Node) -> void:
 	# 递归给 $UI 下所有文字控件加字体 override（最高优先级）；场景切换后
@@ -438,16 +448,31 @@ func _set_reduced_motion(on: bool) -> void:
 ## 盖住飞行起步的机位跳变、落点收束更干净。减弱动效时不播；
 ## 截图模式（_enter_instant/_enter_frozen）不播，不污染验收图。
 ## 遮罩常驻 alpha 0、mouse_filter 忽略，不挡点击。
+## 墙钟驱动（2026-12-10 P1）：旧 Tween 按帧 delta 推进，Runner 软件渲染
+## 1fps 时 1 秒遮罩拖到 20–60 秒；改 _process 里按 Time.get_ticks_msec()
+## 推进，弱显卡上也 1 秒墙钟走完。曲线与旧 Tween 同口径：
+## 0→0.15（前 25%，QUAD EASE_OUT）→0（后 75%，QUAD EASE_OUT）。
 func _play_veil(dur_ms: int) -> void:
 	if _reduced or _shot_mode or veil == null:
 		return
-	if _veil_tween != null and _veil_tween.is_valid():
-		_veil_tween.kill()
+	_veil_active = true
+	_veil_start_ms = Time.get_ticks_msec()
+	_veil_dur_ms = dur_ms
 	veil.color.a = 0.0
-	_veil_tween = veil.create_tween()
-	_veil_tween.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	_veil_tween.tween_property(veil, "color:a", 0.15, float(dur_ms) * 0.00025)
-	_veil_tween.tween_property(veil, "color:a", 0.0, float(dur_ms) * 0.00075)
+
+func _update_veil() -> void:
+	if not _veil_active or veil == null:
+		return
+	var u := clampf(float(Time.get_ticks_msec() - _veil_start_ms) / float(maxi(_veil_dur_ms, 1)), 0.0, 1.0)
+	if u < 0.25:
+		var x := u / 0.25
+		veil.color.a = 0.15 * (1.0 - (1.0 - x) * (1.0 - x))
+	else:
+		var x := (u - 0.25) / 0.75
+		veil.color.a = 0.15 * (1.0 - x) * (1.0 - x)
+	if u >= 1.0:
+		veil.color.a = 0.0
+		_veil_active = false
 
 func _deferred_enter(key: String) -> void:
 	if _shot_mode and _freeze_u >= 0.0:
@@ -462,6 +487,61 @@ func _deferred_open_abc() -> void:
 	if abc_panel != null:
 		abc_panel.visible = true
 		ui.layout_panels()
+
+## 自动巡检（2026-12-18 Mac 验收录像）：ACCEPTANCE_TOUR=1 才跑。
+## 复用现有 enter_scene/set_weather/ABC 开关，不新写逻辑；每步墙钟
+## 停留（Runner 软件渲染慢，帧间隔大也不能跳步），逐步 print 带
+## 相对时间戳的标记，供录像抽帧与日志对齐。结束自动退出。
+var _tour_t0_ms := 0
+
+func _tour_mark(step: String) -> void:
+	print("[TOUR] t=%.1fs step=%s hour=%.2f scene=%s" % [
+		float(Time.get_ticks_msec() - _tour_t0_ms) / 1000.0, step, hour, active_scene])
+
+func _tour_wait(sec: float) -> void:
+	var end_ms := Time.get_ticks_msec() + int(sec * 1000.0)
+	while Time.get_ticks_msec() < end_ms:
+		await get_tree().process_frame
+
+func _acceptance_tour() -> void:
+	_tour_t0_ms = Time.get_ticks_msec()
+	_tour_mark("start_overview")
+	await _tour_wait(10.0)
+	_tour_mark("play")
+	hour = 8.0
+	playing = true
+	ui.set_playing(true)
+	await _tour_wait(10.0)
+	playing = false
+	ui.set_playing(false)
+	hour = 10.5 # 低帧率下 delta 巨大、时刻会跳到深夜，巡检固定白天时刻看场景
+	_tour_mark("play_done")
+	for key in ["pv", "storage", "classroom", "charge", "dist"]:
+		enter_scene(key)
+		_tour_mark("scene_" + key)
+		await _tour_wait(10.0)
+	enter_scene("overview")
+	_tour_mark("back_overview")
+	await _tour_wait(8.0)
+	for wx in ["rain", "storm", "sunny"]:
+		set_weather(wx)
+		_tour_mark("weather_" + wx)
+		await _tour_wait(8.0)
+	_deferred_open_abc()
+	_tour_mark("abc_open")
+	await _tour_wait(12.0)
+	# 应用内没有现状/本研究运行时开关：两种运行方式同在对照表两行，
+	# 巡检在此停留核对两行与年总量/调度分项数字。
+	_tour_mark("mode_compare_in_abc")
+	await _tour_wait(6.0)
+	var abc_panel := get_node_or_null("UI/ABCPanel") as Control
+	if abc_panel != null:
+		abc_panel.visible = false
+		ui.layout_panels()
+	_tour_mark("abc_closed_final_overview")
+	await _tour_wait(5.0)
+	_tour_mark("done_quit")
+	get_tree().quit()
 
 
 ## 冻结帧：总览 → 目标机位的飞行在进度 u 处定格（内景取第一段：总览 → 楼前）。
@@ -723,15 +803,21 @@ func set_underground(on: bool, instant := false) -> void:
 		sun.shadow_enabled = false
 	else:
 		sun.shadow_enabled = _sun_shadow_saved
-	if _fade_tween != null and _fade_tween.is_valid():
-		_fade_tween.kill()
+	_fade_active = false # 旧淡化作废；instant 分支也不留残余驱动
 	if instant:
 		campus.set_surface_fade(1.0 if on else 0.0)
 		_snap_to(UNDER_CAM if on else scenes_data["overview"]["cam"])
 	else:
 		_play_veil(1000)
-		_fade_tween = create_tween()
-		_fade_tween.tween_method(Callable(campus, "set_surface_fade"), campus.get_surface_fade(), 1.0 if on else 0.0, 1.0)
+		# 墙钟驱动淡化（2026-12-10 P1）：旧 create_tween().tween_method 按帧
+		# delta 推进，Runner 软件渲染 1fps 时 1 秒淡化拖到 20–60 秒；改
+		# _process 里按 Time.get_ticks_msec() 推进，弱显卡上也 1 秒墙钟落定；
+		# 正常机器每帧推进、仍是 1 秒平滑过渡。落定值与原来一致（1.0/0.0）。
+		_fade_from = campus.get_surface_fade()
+		_fade_to = 1.0 if on else 0.0
+		_fade_start_ms = Time.get_ticks_msec()
+		_fade_active = true
+		campus.set_surface_fade(_fade_from)
 		rig.fly_to(UNDER_CAM if on else scenes_data["overview"]["cam"], 1000)
 
 ## 线路信息卡：复用场景面板（标题 + 实时功率/方向 + 说明 + 备注），
@@ -837,6 +923,14 @@ func _process(delta: float) -> void:
 				_perf_path = ""
 			_perf_accum = 0.0
 			_perf_frames = 0
+	# 墙钟淡化驱动（2026-12-10 P1）：按流逝墙钟推进，与帧率无关；
+	# 1fps 下首帧后下一帧即到 1.0（一步落定），正常机器 60 帧平滑过渡。
+	if _fade_active:
+		var fu := clampf(float(Time.get_ticks_msec() - _fade_start_ms) / float(FADE_DUR_MS), 0.0, 1.0)
+		campus.set_surface_fade(lerpf(_fade_from, _fade_to, fu))
+		if fu >= 1.0:
+			_fade_active = false
+	_update_veil()
 	_t += delta
 	# 视口宽度变化超过 50px 时重算玻璃质量（窗口缩放/旋转时降质或恢复）
 	var vw := get_viewport().get_visible_rect().size.x

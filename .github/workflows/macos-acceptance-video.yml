@@ -1,0 +1,151 @@
+name: macOS acceptance video
+
+# Record the built macOS .app from before launch through the automated
+# acceptance tour (ACCEPTANCE_TOUR=1 in scripts/main.gd): overview,
+# play, 5 scenes, weather rain/storm/sunny, ABC comparison table.
+# Input is a macos-export run id; the dmg artifact from that run is
+# mounted and the .app copied out, exactly as a user would get it.
+# Runner has no GPU (Apple Software Renderer, igpu tier auto), so
+# loading is slow; the wait below is generous and fps is NOT a gate.
+# Visual proof is the extracted frames, reviewed after download.
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "macos-export run id to take the dmg from"
+        required: true
+        default: "0"
+
+jobs:
+  macos-acceptance-video:
+    runs-on: macos-latest
+    timeout-minutes: 110
+    steps:
+      - name: Download dmg artifact from macos-export run
+        uses: actions/download-artifact@v4
+        with:
+          name: macos-dmg
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: dmg-in
+
+      - name: Mount dmg, copy .app out, prepare launch
+        run: |
+          set -x
+          ls -lh dmg-in/
+          DMG=$(ls dmg-in/*.dmg | head -1)
+          echo "dmg: $DMG"
+          shasum -a 256 "$DMG" | tee dmg-sha256.txt
+          hdiutil attach -nobrowse -readonly "$DMG"
+          APP_SRC="/Volumes/Campus VPP Demo/campus-vpp-demo.app"
+          test -d "$APP_SRC" || { echo "ERROR: .app not in dmg"; ls /Volumes/; exit 1; }
+          cp -R "$APP_SRC" "$PWD/campus-vpp-demo.app"
+          hdiutil detach "/Volumes/Campus VPP Demo" || true
+          APP="$PWD/campus-vpp-demo.app"
+          BIN="$APP/Contents/MacOS/$(ls "$APP/Contents/MacOS" | head -1)"
+          echo "binary: $BIN" | tee binary-path.txt
+          chmod +x "$BIN"
+          xattr -dr com.apple.quarantine "$APP" || true
+          codesign --verify --verbose "$APP" 2>&1 || echo "codesign verify failed (ad-hoc, continuing)"
+          ls -lh "$BIN"
+          command -v ffmpeg || brew install ffmpeg
+          ffmpeg -version | head -1
+          screencapture -h 2>&1 | head -5 || true
+
+      - name: Record screen, launch app with acceptance tour, wait for exit
+        run: |
+          mkdir -p acceptance/frames acceptance/shots
+          APP="$PWD/campus-vpp-demo.app"
+          BIN="$APP/Contents/MacOS/$(ls "$APP/Contents/MacOS" | head -1)"
+          : > acceptance/markers.txt
+          mark() { echo "$(date +%s) $1" | tee -a acceptance/markers.txt; }
+          mark record_start
+          # Video recording starts BEFORE the app opens, so the video
+          # shows desktop -> launch -> boot splash -> overview.
+          screencapture -v "$PWD/acceptance/video.mov" > acceptance/screencapture.log 2>&1 &
+          REC_PID=$!
+          echo "recorder pid $REC_PID"
+          # Insurance stills every 10 s (also key frames if video fails).
+          (
+            n=0
+            while true; do
+              printf -v name "shot-%04d.png" "$n"
+              screencapture -x "$PWD/acceptance/shots/$name" 2>/dev/null || true
+              n=$((n+1))
+              sleep 10
+            done
+          ) &
+          SHOT_PID=$!
+          sleep 3
+          mark app_launch
+          ACCEPTANCE_TOUR=1 "$BIN" > acceptance/app.log 2>&1 &
+          APP_PID=$!
+          echo "app pid $APP_PID"
+          # Tour itself is ~2 min of dwells; software rendering on the
+          # runner can stretch loading + each scene to many minutes.
+          TIMEOUT=2700
+          WAITED=0
+          while kill -0 $APP_PID 2>/dev/null; do
+            if [ "$WAITED" -ge "$TIMEOUT" ]; then
+              mark app_timeout_kill
+              kill $APP_PID 2>/dev/null || true
+              sleep 5
+              kill -9 $APP_PID 2>/dev/null || true
+              break
+            fi
+            sleep 10
+            WAITED=$((WAITED+10))
+            if [ $((WAITED % 120)) -eq 0 ]; then echo "waiting ${WAITED}s, app still running"; grep -c "TOUR" acceptance/app.log || true; tail -2 acceptance/app.log || true; fi
+          done
+          wait $APP_PID 2>/dev/null; APP_EXIT=$?
+          echo "app exit code: $APP_EXIT" | tee -a acceptance/markers.txt
+          mark app_exit
+          sleep 3
+          kill $SHOT_PID 2>/dev/null || true
+          # screencapture -v finalizes the .mov on SIGINT (Ctrl-C).
+          kill -INT $REC_PID 2>/dev/null || true
+          for i in 1 2 3 4 5 6 7 8 9 10; do kill -0 $REC_PID 2>/dev/null || break; sleep 2; done
+          kill $REC_PID 2>/dev/null || true
+          mark record_stop
+          ls -lh acceptance/ acceptance/shots/ | head -40
+          echo "--- markers ---"; cat acceptance/markers.txt
+          echo "--- TOUR log ---"; grep "TOUR" acceptance/app.log || echo "NO TOUR LINES"
+          echo "--- app log tail ---"; tail -30 acceptance/app.log || true
+          echo "--- screencapture log ---"; cat acceptance/screencapture.log || true
+
+      - name: Probe video, extract frames, compress to mp4
+        if: always()
+        run: |
+          cd acceptance
+          ls -lh
+          if [ -f video.mov ]; then
+            ffprobe -v error -show_entries format=duration,size -show_entries stream=width,height,avg_frame_rate,codec_name -of default=noprint_wrappers=1 video.mov | tee ffprobe.txt || echo "ffprobe failed" | tee ffprobe.txt
+            # 1 fps frames for frame-by-frame review (960 wide jpg).
+            ffmpeg -y -v error -i video.mov -vf "fps=1,scale=960:-2" -q:v 5 frames/frame-%04d.jpg || echo "frame extract failed"
+            ls frames/ | wc -l
+            # Readable compressed copy (keep width for ABC table text).
+            ffmpeg -y -v error -i video.mov -vf "scale='min(1600,iw)':-2" -r 15 -c:v libx264 -preset veryfast -crf 26 -pix_fmt yuv420p -an video.mp4 || echo "mp4 compress failed"
+            ls -lh video.mov video.mp4 2>/dev/null || true
+            # Original .mov can be huge; drop it from the artifact when
+            # the mp4 exists (mp4 is the reviewable video).
+            if [ -f video.mp4 ]; then rm -f video.mov; fi
+          else
+            echo "NO video.mov - screencapture -v failed, see screencapture.log" | tee ffprobe.txt
+          fi
+          # Convert insurance stills to jpg to keep artifact small.
+          for f in shots/*.png; do
+            [ -f "$f" ] || continue
+            ffmpeg -y -v error -i "$f" -vf "scale=1280:-2" -q:v 4 "${f%.png}.jpg" && rm -f "$f"
+          done
+          ls -lh . frames/ shots/ | head -60
+          du -sh .
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: macos-acceptance-video
+          path: |
+            acceptance/
+            dmg-sha256.txt
+          retention-days: 30
