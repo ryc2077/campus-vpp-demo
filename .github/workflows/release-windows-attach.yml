@@ -1,0 +1,60 @@
+name: Release Windows exe (attach to existing release)
+
+# Attach the Windows exe from a windows-export run artifact to an
+# existing release tag, verified by size + SHA-256 before upload.
+# Does not touch release notes.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing release tag"
+        required: true
+      run_id:
+        description: "windows-export run id"
+        required: true
+      artifact:
+        description: "Artifact name in that run"
+        required: true
+        default: "windows-export"
+      exe_size:
+        description: "Expected exe size in bytes"
+        required: true
+      exe_sha256:
+        description: "Expected exe SHA-256"
+        required: true
+
+jobs:
+  release-windows-attach:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    steps:
+      - name: Download exe artifact from windows-export run
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.artifact }}
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: exe-pkg
+
+      - name: Verify downloaded exe (size + SHA-256)
+        run: |
+          ls -lh exe-pkg/
+          test -f exe-pkg/campus-vpp-demo.exe
+          EXE_SIZE=$(stat -c%s exe-pkg/campus-vpp-demo.exe)
+          echo "exe size: $EXE_SIZE"
+          test "$EXE_SIZE" = "${{ inputs.exe_size }}"
+          EXE_SHA=$(sha256sum exe-pkg/campus-vpp-demo.exe | awk '{print $1}')
+          echo "exe sha256: $EXE_SHA"
+          test "$EXE_SHA" = "${{ inputs.exe_sha256 }}"
+
+      - name: Upload exe to the existing release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload "${{ inputs.tag }}" \
+            --repo ryc2077/campus-vpp-demo \
+            --clobber \
+            exe-pkg/campus-vpp-demo.exe
