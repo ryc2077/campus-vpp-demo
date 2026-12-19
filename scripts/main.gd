@@ -27,6 +27,7 @@ var cls_strategy := "opt"
 var current_wx: Dictionary = {}
 var hour := 9.0
 var playing := false
+var sim_speed := 1.0 # 模拟调速倍率（0.5/1/2/4/8，默认 1× 与原推进速率一致）
 var active_scene := ""
 var shell_open := false
 var _pending_entry := ""
@@ -283,6 +284,10 @@ func _setup_ui() -> void:
 		print("[Main] 画质切换：", _quality_tier)
 	)
 	ui.play_toggled.connect(func(p: bool) -> void: playing = p)
+	ui.speed_selected.connect(func(v: float) -> void:
+		sim_speed = v
+		print("[Main] 模拟调速：", v, "×")
+	)
 	ui.time_changed.connect(func(h: float) -> void:
 		hour = h
 		_refresh_panel()
@@ -1035,6 +1040,17 @@ func _setup_perf_log() -> void:
 	f.close()
 	print("[Perf] 日志写到：", _perf_path)
 
+## 仿真时间推进（抽出供 verify 逻辑断言）：1× 时 2 秒推进 1 仿真小时，
+## 调速只乘倍率；暂停不推进；到 24:00 停。曲线/SOC/室温都读 hour 同步。
+func advance_sim(delta: float) -> void:
+	if not playing:
+		return
+	hour += delta * 0.5 * sim_speed
+	if hour >= 24.0:
+		hour = 24.0
+		playing = false
+		ui.set_playing(false)
+
 func _process(delta: float) -> void:
 	# 性能采样：每 2 秒往 perf.log 追加一行；写失败就停，不刷屏。
 	if _perf_path != "":
@@ -1066,12 +1082,7 @@ func _process(delta: float) -> void:
 	if absf(vw - _last_vp_w) > 50.0:
 		_last_vp_w = vw
 		_setup_glass()
-	if playing:
-		hour += delta * 0.5 # 2 秒推进 1 仿真小时
-		if hour >= 24.0:
-			hour = 24.0
-			playing = false
-			ui.set_playing(false)
+	advance_sim(delta)
 	# 飞行被打断的收尾（原 Demo finishEntry / finishExit 的等价逻辑）
 	if _pending_entry != "" and not rig.is_flying():
 		var k := _pending_entry

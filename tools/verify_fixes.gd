@@ -2094,6 +2094,43 @@ func _process(_delta: float) -> bool:
 	_chk("双击重置恢复全天范围", absf(_v3.x - _v0.x) < 0.01 and absf(_v3.y - _v0.y) < 0.01, str(_v3))
 	_sp_chart.set_chart_large(false)
 	_chk("点缩小图表后恢复（360×180）", not _sp_chart.is_chart_large() and _sp_chart.chart.custom_minimum_size == Vector2(360, 180), str(_sp_chart.chart.custom_minimum_size))
+	# ---- 模拟调速（2026-12-19 用户上台前要求）：五档按钮/默认 1×/倍率实测 ----
+	var _spd_ok := true
+	var _spd_detail := ""
+	for _tier in [0.5, 1.0, 2.0, 4.0, 8.0]:
+		var _sb = ui.speed_button(_tier)
+		if _sb == null or not _sb.visible:
+			_spd_ok = false
+			_spd_detail += str(_tier) + "缺 "
+		else:
+			_spd_detail += _sb.text + " "
+	_chk("调速五档按钮存在（0.5×/1×/2×/4×/8×）", _spd_ok, _spd_detail)
+	_chk("调速默认 1× 且高亮", absf(float(_main.sim_speed) - 1.0) < 0.001 and ui.speed_button(1.0).button_pressed, "sim_speed=" + str(_main.sim_speed))
+	var _hour_save: float = _main.hour
+	var _playing_save: bool = _main.playing
+	_main.hour = 9.0
+	_main.playing = true
+	ui.set_speed(1.0)
+	_main.advance_sim(2.0)
+	var _adv1: float = _main.hour - 9.0
+	_main.hour = 9.0
+	ui.set_speed(4.0)
+	_chk("切 4× 后 main 倍率与高亮同步", absf(float(_main.sim_speed) - 4.0) < 0.001 and ui.speed_button(4.0).button_pressed and not ui.speed_button(1.0).button_pressed, "sim_speed=" + str(_main.sim_speed))
+	_main.advance_sim(2.0)
+	var _adv4: float = _main.hour - 9.0
+	_chk("4× 推进约为 1× 的 4 倍", _adv1 > 0.99 and absf(_adv4 - _adv1 * 4.0) < 0.001, "1x推进=" + str(_adv1) + "h 4x推进=" + str(_adv4) + "h")
+	_main.playing = false
+	_main.hour = 9.0
+	_main.advance_sim(2.0)
+	_chk("暂停切档不推进", absf(float(_main.hour) - 9.0) < 0.001, "hour=" + str(_main.hour))
+	ui.set_speed(1.0)
+	_main.hour = 9.0
+	_main.playing = true
+	_main.advance_sim(2.0)
+	_chk("切回 1× 恢复原速率（2 秒 1 小时）", absf(float(_main.hour) - 10.0) < 0.001, "hour=" + str(_main.hour))
+	_main.hour = _hour_save
+	_main.playing = _playing_save
+	ui.set_speed(1.0)
 	# ---- 图表舒适带绿（源码级：只查“24–28℃ 舒适带”那行文字色；SOC 线/图例色块用 #059669 是合法的，
 	#      它们不是文字，B 报告也认可“色块 + 深色字”模式） ----
 	var charts_src := FileAccess.get_file_as_string("res://scripts/charts.gd")

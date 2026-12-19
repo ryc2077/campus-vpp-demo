@@ -22,6 +22,7 @@ signal time_changed(hour: float)
 signal abc_toggle_pressed
 signal underground_toggled(on: bool)
 signal quality_selected(tier: String)
+signal speed_selected(speed: float)
 
 var strategies: Dictionary = {}
 var weather_order: Array = []
@@ -43,6 +44,11 @@ var _quality_btn: OptionButton = null # 画质切换（2026-12-06 瘦身线）�
 var _quality_tiers := ["high", "balanced", "smooth", "igpu"] # 与 QualitySettings.ORDER 同序
 var _quality_wide := ["高画质", "均衡", "流畅", "核显"] # 宽屏 item 文案
 var _quality_narrow := ["高", "均衡", "流畅", "核显"] # 窄屏（<672px）item 文案
+# 模拟调速（2026-12-19 用户上台前发现缺失）：0.5/1/2/4/8 五档，默认 1×
+# 与现版推进速率一致。文案只用数字+×，不引入字体子集外汉字。
+const SPEED_TIERS := [0.5, 1.0, 2.0, 4.0, 8.0]
+var sim_speed := 1.0
+var _speed_buttons: Dictionary = {}
 
 @onready var clock_label: Label = %ClockLabel
 @onready var mode_chip: Label = %ModeChip
@@ -86,6 +92,42 @@ func _ready() -> void:
 	_quality_btn.item_selected.connect(func(idx: int) -> void:
 		quality_selected.emit(_quality_tiers[idx])
 	)
+	# 调速胶囊：顶栏下方左侧（天气胶囊在右侧、场景面板在右侧，左侧空），
+	# 五档一字排开一点即切，当前档 pressed 高亮（UITokens 实色 pressed 态）。
+	var speed_pill := PanelContainer.new()
+	speed_pill.name = "SpeedPill"
+	speed_pill.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	speed_pill.offset_left = 12.0
+	speed_pill.offset_top = 84.0
+	var pill_style := StyleBoxFlat.new()
+	pill_style.bg_color = Color(1, 1, 1, 0.93)
+	pill_style.set_corner_radius_all(28)
+	pill_style.content_margin_left = 8.0
+	pill_style.content_margin_right = 8.0
+	pill_style.content_margin_top = 6.0
+	pill_style.content_margin_bottom = 6.0
+	pill_style.shadow_color = Color(0.1, 0.2, 0.3, 0.18)
+	pill_style.shadow_size = 6
+	speed_pill.add_theme_stylebox_override("panel", pill_style)
+	add_child(speed_pill)
+	var speed_hbox := HBoxContainer.new()
+	speed_hbox.add_theme_constant_override("separation", 4)
+	speed_pill.add_child(speed_hbox)
+	for tier in SPEED_TIERS:
+		var sb := Button.new()
+		sb.name = "BtnSpeed" + ("05" if tier == 0.5 else str(int(tier)))
+		sb.text = ("0.5" if tier == 0.5 else str(int(tier))) + "×"
+		sb.toggle_mode = true
+		sb.custom_minimum_size = Vector2(52, 44)
+		if font != null:
+			sb.add_theme_font_override("font", font)
+		UITokens.style_solid_button(sb)
+		speed_hbox.add_child(sb)
+		_springs.attach(sb)
+		_speed_buttons[tier] = sb
+		var t: float = tier
+		sb.pressed.connect(func() -> void: set_speed(t))
+	set_speed(1.0, false)
 	get_viewport().size_changed.connect(_on_vp_resized)
 	call_deferred("_on_vp_resized")
 	time_slider.value_changed.connect(func(v: float) -> void:
@@ -336,6 +378,17 @@ func set_clock(hour: float, mode_text: String) -> void:
 func set_playing(p: bool) -> void:
 	playing = p
 	play_button.text = "暂停仿真" if p else "开始仿真"
+
+## 调速切档：更新高亮并通知 main；emit=false 时只同步 UI（初始化/回环防护）。
+func set_speed(v: float, emit: bool = true) -> void:
+	sim_speed = v
+	for tier in _speed_buttons:
+		(_speed_buttons[tier] as Button).set_pressed_no_signal(absf(float(tier) - v) < 0.001)
+	if emit:
+		speed_selected.emit(v)
+
+func speed_button(v: float) -> Button:
+	return _speed_buttons.get(v, null)
 
 ## 正文 18px（改版放大；UI/UX Pro Max 硬性线是 ≥16px，密集数据表也不例外）。
 ## 敏感数模糊化（展示用）：用电量（kWh）、费用（元）、碳（kg）、峰值（kW）
